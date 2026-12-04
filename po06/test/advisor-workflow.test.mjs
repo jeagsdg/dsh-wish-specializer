@@ -2,15 +2,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ADVISOR_PARAMETERS, ADVISOR_TIMEOUT_MS, ADVISOR_TIMEOUT_MIN_MS, ADVISOR_TIMEOUT_MAX_MS, resolveAdvisorTimeoutMs, ADVISOR_SYSTEM } from '../lib/advisor.js'
 import { ADVISOR_WORKFLOW, withAdvisorWorkflow } from '../lib/advisor-workflow.js'
+import { EN_WORKFLOW } from '../lib/english-prompts.js'
 
 test('short workflow names executable stage actions, preserves authority and avoids fixed review counts',()=>{
  assert.ok(ADVISOR_WORKFLOW.length<1700,'重复协议必须保持小预算')
- for(const token of ['advisor_stage','start_task','define_stage','activate_stage','advance','checkId','taskId','stageId','subjectPaths','diagnose_failure'])assert.ok(ADVISOR_WORKFLOW.includes(token),token)
+ for(const token of ['advisor_stage','start_task','define_stage','activate_stage','advance','checkId','taskId','stageId','subjectPaths'])assert.ok(ADVISOR_WORKFLOW.includes(token),token)
+ for(const entry of ['understand','improve','rework','verify']) {
+  assert.ok(ADVISOR_WORKFLOW.includes(`entry=${entry}`),entry)
+  assert.ok(EN_WORKFLOW.includes(`entry=${entry}`),entry)
+ }
  assert.ok(ADVISOR_WORKFLOW.includes('不改变用户技术路线'))
  assert.ok(ADVISOR_WORKFLOW.includes('不固定堆次数'))
- assert.ok(ADVISOR_WORKFLOW.includes('失败不是缺证') || ADVISOR_WORKFLOW.includes('failed不是缺证'))
- assert.ok(ADVISOR_WORKFLOW.includes('不能替用户接受偏差'))
- assert.ok(ADVISOR_WORKFLOW.includes('不代表整个任务完成'))
+ assert.match(ADVISOR_WORKFLOW,/有反证写未通过，缺证写待核实/)
+ assert.match(ADVISOR_WORKFLOW,/用户决定是否接受偏差/)
+ assert.match(ADVISOR_WORKFLOW,/局部通过.*只对已核对的范围有效/)
 })
 test('evidence rules are compact and do not prescribe new assets or workloads',()=>{
  for(const token of ['geometry/appearance','源码不能证明运行','截图不能证明交互/性能','软件预览不能证明实际成品','startLine/endLine','截断/缺失','图像能力未知标未检查','已授权材料'])assert.ok(ADVISOR_WORKFLOW.includes(token),token)

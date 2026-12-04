@@ -1,17 +1,5 @@
-// 顾问的"声音"（2026-10-20 重构）：**两段式、512 token 上限、禁止施工图**。
-//
-// 用户给的模板（他是思想，不是死条文）：
-//   [顾问的理解] 现在……，是因为……，所以你应当……
-//   [具体建议]   1. ……  2. ……
-//
-// 三条硬约束：
-//   ① 不许出现代码块、行内代码、命令行、数值参数、逐步操作序列——那是施工，不是点拨；
-//   ② 不许把建议写成命令（"必须修"这种语气会让人以为它是新增要求）；
-//   ③ 上限 512 token：超了先砍例子、再砍次要建议，**保住"病因 + 最关键一条"**。
-// 开关关掉时调用方根本不会走到这里；这里只负责"有话说时怎么说"。
-
-import { decideDelivery, renderDeliveryGate, isVerificationShaped } from './advisor-delivery-gate.js'
-import { ASK_TOOL_NAME } from './ask-instruction.js'
+// Compact working-model reminder. The full report remains available in the tool result.
+import { ASK_TOOL_NAME, renderAskInstruction } from './ask-instruction.js'
 
 export const ADVISOR_TOKEN_LIMIT = 512
 
@@ -26,15 +14,9 @@ export function estimateTokens(text) {
   return Math.ceil(cjk * 0.9 + words * 1.3)
 }
 
-/** 去施工图：代码块整段删掉，行内代码脱掉反引号，命令式前缀降级为陈述。 */
+/** Keep advice at the level of decisions rather than implementation snippets. */
 export function deBuild(text) {
-  const src = String(text == null ? '' : text)
-  // 中文里的裸标识符（summary / understandingOf / findings）同样是施工：真机实测会漏进来。
-  // 只在"以中文为主"的文本里做，避免误伤英文正常单词。
-  const cjk = (src.match(CJK) || []).length
-  const ascii = (src.match(/[A-Za-z]/g) || []).length
-  const chinese = cjk > 0 && ascii > 0 && cjk / (cjk + ascii) > 0.3
-  return src
+  return String(text == null ? '' : text)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`(ask_user_question)`/g, '$1') // The ask tool is an action handoff, not build code.
     .replace(/`[^`]*`/g, ' ')   // 行内代码＝技术标识符：连内容一起丢，别让 "别用 XxxMaterial" 这种句子漏进来
@@ -46,77 +28,112 @@ export function deBuild(text) {
     .trim()
 }
 
-function clip(s, n) {
-  const t = deBuild(s)
-  return t.length > n ? t.slice(0, n - 1) + '…' : t
+function clip(text, length) {
+  if (text.length <= length) return text
+  const excerpt = text.slice(0, length - 1)
+  const sentenceEnd = Math.max(...['。', '！', '？', '. ', '! ', '? '].map(mark => excerpt.lastIndexOf(mark)))
+  return sentenceEnd >= length / 2 ? excerpt.slice(0, sentenceEnd + 1) : excerpt.trimEnd() + '…'
 }
 
-/** 从 report 里抽出"理解句"：优先 summary；没有就退回 verdict 的人话。 */
-function understandingOf(report) {
-  const summary = clip(report.summary || report.understanding || '', 220)
-  if (summary) return summary
-  const verdict = String(report.verdict || '')
-  if (verdict === 'pass' || verdict === 'satisfied') return '这一轮的证据能支撑已声明的检查项，可以按当前方向收口。'
-  if (verdict === 'gaps') return '还有明确的缺口没补上，现在收口会把这部分风险带进交付。'
-  return ''
+function withinBudget(text, budget) {
+  let end = text.length
+  while (estimateTokens(clip(text, end)) > budget) end -= 8
+  return clip(text, end)
 }
 
-/** 抽出"具体建议"：失败的检查项 → 贡献条目 → findings，去重、限条数。 */
-function adviceOf(report) {
-  const out = []
-  const push = (t) => {
-    const body = clip(t, 120)
-    if (!body) return
-    if (out.some((x) => x === body)) return
-    out.push(body)
+function observedText(value) {
+  return typeof value === 'string' ? value.replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim() : ''
+}
+
+function observation(value, evidenceRefs) {
+  const body = clip(observedText(value), 104)
+  if (!body) return ''
+  const refs = (Array.isArray(evidenceRefs) ? evidenceRefs : []).map(observedText).filter(Boolean)
+  return body + (refs.length ? ` [${clip(refs.slice(0, 2).join(', '), 58)}]` : '')
+}
+
+function adviceText(value, clean = deBuild) {
+  const body = clean(value)
+  return body === '(not provided)' ? '' : body
+}
+
+export function advisorReviewReading(report, { english, reviewPassed, reviewScope, completionClaimAllowed } = {}) {
+  const checks = Array.isArray(report.checks) ? report.checks.filter(Boolean) : []
+  if (checks.some(check => check.status === 'failed' && check.evidenceRefs?.length)) {
+    return english ? 'Evidence shows a gap in a stated check.' : '已有证据表明一项或多项验收要求未满足。'
   }
-  const checks = Array.isArray(report.checks) ? report.checks : []
-  for (const c of checks) {
-    if (c && c.status === 'failed') push((c.criterion || '') + (c.action ? ' → ' + c.action : ''))
+  const confirmed = reviewPassed !== false && report.verdict === 'pass' && !report.__noGate && !report.degraded
+    && checks.length > 0 && checks.every(check => check.status === 'satisfied' && check.evidenceRefs?.length)
+  if (!confirmed) return english ? 'Verification remains open for this scope.' : '本次范围仍有待核实的验收项或证据。'
+  if (reviewScope === 'delivery' && completionClaimAllowed === true) {
+    return english ? 'Current evidence supports the stated delivery checklist.' : '当前证据支持本次声明的交付清单。'
   }
-  // ⚠ 必须**先整段剥掉围栏代码块再按行拆**：拆完再剥会把 ``` 标记拆散，代码行就漏进建议里。
-  const contribution = String(report.contribution || '').replace(/```[\s\S]*?```/g, '\n')
-  for (const it of contribution.split(/\n+/)) {
-    const body = deBuild(it.replace(/^\d+[.、)]\s*/, '').replace(/^[-*•]\s*/, ''))
-    if (body) push(body)
-  }
+  return english ? 'Evidence supports the checks within this review’s scope.' : '证据支持本次复核范围内的验收项。'
+}
+
+function askBlock(report, english) {
+  if (report.verdict !== 'need_user' || report.__noGate || report.degraded) return ''
+  const question = observedText(report.ask?.question)
+  return renderAskInstruction([{ question, options: report.ask?.options }], { english })
+}
+
+/** Render a bounded reminder, using the final verification state for its status. */
+export function renderAdvisorVoice(report, options = {}) {
+  if (!report || typeof report !== 'object' || !Object.keys(report).length) return ''
+  const { english = false, mode } = options
+  const checks = Array.isArray(report.checks) ? report.checks.filter(Boolean) : []
+  const verify = mode === 'review_result' || (!mode && (report.verdict === 'pass' || checks.length > 0))
+  const understanding = verify ? advisorReviewReading(report, options) : withinBudget(clip(adviceText(report.summary || report.understanding), 160), 115)
+
+  const keyCheck = verify ? checks.find(check => check.status === 'failed')
+    || checks.find(check => check.status === 'unverified' && (check.impact === 'major' || check.severity === 'major'))
+    || checks.find(check => check.status === 'unverified') || checks[0] : null
   const findings = Array.isArray(report.findings) ? report.findings : []
-  for (const f of findings) if (f && f.text) push(f.text)
-  return out
-}
+  const premise = !verify && Array.isArray(report.assumptions) ? observedText(report.assumptions[0]) : ''
+  const criterion = observedText(keyCheck?.criterion)
+  const keyStatus = keyCheck?.status === 'failed' && keyCheck.evidenceRefs?.length ? (english ? 'Failed check' : '未通过项')
+    : keyCheck?.status === 'unverified' ? (english ? 'Unverified check' : '待核实项') : (english ? 'Check' : '检查项')
+  const observations = [
+    criterion ? observation(`[${keyStatus}] ${criterion}`, keyCheck.evidenceRefs) : '',
+    ...findings.filter(finding => finding?.evidenceRefs?.length).map(finding => observation(finding.text, finding.evidenceRefs)),
+    ...findings.filter(finding => finding && !finding.evidenceRefs?.length).map(finding => observation(finding.text)),
+    premise ? (english ? 'Assumption to check\n' : '待核前提\n') + clip(premise, 100) : '',
+  ].filter(Boolean)
 
-/**
- * 渲染顾问块。返回 '' 表示"没话说"——调用方据此**整段不出现**（不是渲染一个空壳）。
- */
-export function renderAdvisorVoice(report, { english = false } = {}) {
-  if (!report || typeof report !== 'object') return ''
-  const understanding = understandingOf(report)
-  let advice = adviceOf(report)
-  if (!understanding && advice.length === 0) return ''
+  const contribution = typeof report.contribution === 'string' ? report.contribution.replace(/```[\s\S]*?```/g, '\n') : ''
+  const directions = contribution.split(/\n+/).map(item => adviceText(item.replace(/^\s*(?:\d+[.、)]|[-*•])\s*/, '')))
+  // A model may have proposed a next step before evidence, version or coverage checks ran.
+  const needsRepair = verify && report.verdict === 'gaps' && keyCheck?.status === 'failed'
+  const next = !verify || needsRepair ? adviceText(report.nextStep || keyCheck?.action, observedText) : ''
+  const stop = !verify ? adviceText(report.stopCondition, observedText) : ''
+  let steps = [directions[0], next, ...directions.slice(1)]
+  if (mode === 'diagnose_failure') steps = [next, ...directions]
+  if (verify) steps = [next]
+  const candidates = [...new Set(steps.filter(item => item && item !== understanding))]
 
-  const head = english ? '[Advisor reading]' : '【顾问的理解】'
-  const tail = english ? '[Concrete advice]' : '【具体建议】'
-  const build = (u, list) => {
-    const lines = []
-    if (u) lines.push(head + '\n' + u)
-    if (list.length) lines.push(tail + '\n' + list.map((x, i) => (i + 1) + '. ' + x).join('\n'))
-    return lines.join('\n\n')
-  }
+  const reading = [understanding, withinBudget(observations.shift() || '', 110)].filter(Boolean)
+  const advice = candidates.slice(0, 1).map(item => withinBudget(clip(item, 132), 120))
+  const stopLine = stop && stop !== next ? (english ? 'Stopping condition\n' : '停止条件\n') + withinBudget(clip(stop, 82), 70) : ''
+  let ask = askBlock(report, english)
+  const build = () => [
+    reading.length ? [(english ? '[Advisor reading]' : '【顾问的理解】'), ...reading].join('\n') : '',
+    advice.length || stopLine ? [(english ? '[Concrete advice]' : '【具体建议】'),
+      ...advice.map((item, i) => `${i + 1}. ${item}`), stopLine].filter(Boolean).join('\n') : '',
+    ask,
+  ].filter(Boolean).join('\n\n')
 
-  // 交付判断（证据表）：pass→可以交付；failed→先改；unverified 且影响大→让模型 ask 用户。
-  // 方向/建议类报告（suggestion/continue/…）不谈交付——那正是"把顾问当闸门"的旧病。
-  const gateLine = report.__noGate === true || (report.verdict !== 'need_user' && !isVerificationShaped(report))
-    ? ''
-    : renderDeliveryGate(decideDelivery(report), english)
-  let text = [build(understanding, advice), gateLine].filter(Boolean).join('\n\n')
-  // 超上限：先砍建议（从尾部），只剩一条还超就压理解句。
-  while (estimateTokens(text) > ADVISOR_TOKEN_LIMIT && advice.length > 1) {
-    advice = advice.slice(0, -1)
-    text = [build(understanding, advice), gateLine].filter(Boolean).join('\n\n')
+  if (ask && estimateTokens(build()) > ADVISOR_TOKEN_LIMIT) {
+    ask = english
+      ? 'Call ask_user_question with the question and options in report.ask, then wait for the answer.'
+      : '调用 ask_user_question，使用 report.ask 中的原问题和选项，等待用户回答。'
   }
-  if (estimateTokens(text) > ADVISOR_TOKEN_LIMIT) {
-    const short = clip(understanding, 120)
-    text = [build(short, advice.slice(0, 1)), gateLine].filter(Boolean).join('\n\n')
+  // Keep the key observation and action first. Add supporting points only while they fit.
+  for (const [target, items] of [[reading, observations.slice(0, 2)], [advice, candidates.slice(1, 3)]]) {
+    for (const text of items) {
+      if (target.includes(text)) continue
+      target.push(text)
+      if (estimateTokens(build()) > ADVISOR_TOKEN_LIMIT) target.pop()
+    }
   }
-  return text
+  return build()
 }

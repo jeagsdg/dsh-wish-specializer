@@ -49,6 +49,24 @@ const base = (stageState, report = { verdict: 'gaps', summary: 'legacy summary',
   reviewPassed: false,
 })
 
+test('verify card displays the final directive after the host downgrades the initial model opinion', () => {
+  const value = base(undefined, { verdict: 'unverified', summary: 'All devices passed', checks: [],
+    findings: [{ text: 'Ship the complete project.' }], nextStep: 'Publish immediately', stopCondition: 'Accept everything' })
+  value.directive = 'Only desktop was observed. Mobile still needs an export result.'
+  const text = render(row(load(), value, { entry: 'verify' }))
+  assert.match(text, /Mobile still needs an export result/)
+  assert.doesNotMatch(text, /All devices passed|Publish immediately|Accept everything|Ship the complete project/)
+})
+
+test('an unconfirmed model pass cannot give a non-stage verify card a passed badge', () => {
+  const value = base(undefined, { verdict: 'pass', summary: 'All done.', findings: [], checks: [] })
+  const tree = row(load(), value, { entry: 'verify' })
+  const badges = find(tree, n => n.props.role === 'status')
+  assert.equal(badges.length, 1)
+  assert.match(render(badges[0]), /Unverified/i)
+  assert.doesNotMatch(render(tree), /All done\./)
+})
+
 test('staged pass renders identity, checkpoints, dependencies, limitations, and current-stage gate', () => {
   const mod = load()
   const state = { ok: true, advanceAllowed: true, taskId: 'task-A', action: 'advance', dependencyStages: [], stage: { id: 'stage-current', advanceAllowed: true, checks: [{ id: 'check-1', status: 'satisfied', criterion: 'observable result' }], limitations: ['subject-binding-unspecified'] } }

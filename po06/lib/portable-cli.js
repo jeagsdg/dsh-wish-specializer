@@ -2,18 +2,30 @@
 import { createReadStream } from 'node:fs'
 import { parseArgs, TextDecoder } from 'node:util'
 import { prepareWish, finalizeWish } from './portable.js'
+import { prepareAdvice, finalizeAdvice } from './portable-advisor.js'
+import { loadTaskContext } from '../zcode/session-start.mjs'
 
 const usage = `wish-specializer prepare --wish "Compare both CSV files" --language en
 wish-specializer prepare|finalize [--input FILE] [--text]
+wish-specializer advisor-prepare|advisor-finalize [--input FILE] [--text]
+wish-specializer task-rules
 
 Use --wish to prepare a request directly, or read UTF-8 JSON from stdin or FILE.
 prepare   Pass {"wish":"..."} and send the returned messages to your model.
 finalize  Pass the same request plus response (the model's JSON or its text).
---text    With finalize, write only the working prompt, preserving whitespace.
+advisor-prepare   Supply a wish and an entry (understand, improve, rework, verify).
+                  Include the draft, named evidence and checks needed for that decision.
+advisor-finalize  Supply the original review request and the reviewer's JSON response.
+task-rules        Print the full startup instructions for a host with persistent project rules.
+--text    With a finalize command, print only the working prompt or review.
 Options in request: level (off/light/standard/heavy), language (zh/en), focus (general/recurring).
 Exit 0: result available (check status for passthrough). Exit 2: invalid request.
 `
 const maxBytes = 2 * 1024 * 1024
+const handlers = new Map([
+  ['prepare', prepareWish], ['finalize', finalizeWish],
+  ['advisor-prepare', prepareAdvice], ['advisor-finalize', finalizeAdvice],
+])
 
 async function readRequest(stream) {
   const chunks = []
@@ -51,10 +63,14 @@ async function main() {
   })
   if (values.help) return process.stdout.write(usage)
   const [command] = positionals
-  if (positionals.length !== 1 || !['prepare', 'finalize'].includes(command)) {
-    throw new Error('Choose prepare or finalize. See --help.')
+  if (command === 'task-rules') {
+    if (positionals.length !== 1 || Object.keys(values).length) throw new Error('task-rules takes no arguments.')
+    return process.stdout.write(loadTaskContext() + '\n')
   }
-  if (values.text && command !== 'finalize') throw new Error('--text requires finalize.')
+  if (positionals.length !== 1 || !handlers.has(command)) {
+    throw new Error('Unknown or missing command. See --help.')
+  }
+  if (values.text && !['finalize', 'advisor-finalize'].includes(command)) throw new Error('--text requires a finalize command.')
   let request
   if (values.wish !== undefined) {
     if (command !== 'prepare' || values.input !== undefined) throw new Error('Use --wish with prepare and without --input.')
@@ -67,8 +83,9 @@ async function main() {
     const stream = values.input === undefined ? process.stdin : createReadStream(values.input)
     request = await readRequest(stream)
   }
-  const result = command === 'prepare' ? prepareWish(request) : finalizeWish(request)
-  process.stdout.write(values.text ? result.prompt : JSON.stringify(result) + '\n')
+  const result = handlers.get(command)(request)
+  const output = values.text ? (command === 'finalize' ? result.prompt : result.text) : JSON.stringify(result) + '\n'
+  process.stdout.write(output)
 }
 
 process.stdout.on('error', error => {

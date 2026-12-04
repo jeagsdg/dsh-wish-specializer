@@ -1,13 +1,20 @@
 {
   "name": "wish-specializer-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js", "test": "node --test integration.test.js" },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test integration.test.js"
+  },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
     "zod": "4.6.7"
   },
-  "devDependencies": { "@modelcontextprotocol/client": "2.4.0" }
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
 }

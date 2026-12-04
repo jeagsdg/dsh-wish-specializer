@@ -282,9 +282,9 @@ function readTextSafe(path) {
  *                         宿主就不知道政策变了。返回值原样带回给界面（诊断用）。
  * @param opts.now         注入时钟（测试用）
  */
-export function createControlHandler({ home, stateDir, ledgerPath, version = null, resolveEfforts = null, sessionModel = null, capabilityProbe = null, workingText = null, workingTextInfo = null, listModels = async () => ({ models: [], problems: [] }), listTools = null, toolState = null, now = () => Date.now(), help = {}, interpret = null, setPacket = null, progress = null, advisorProgress = null, rollbackPacket = null, getPacket = null, getInjection = null, getNotice = null, clearNotice = null, clearNotices = null, getPreset = null, inspectPreset = null, presetDismissed = null, getPresetPending = null, getPresetAt = null, clearPresetPending = null, sessionFirstSeen = null, getPresets = null, onSettingsWritten = null, gateSummary = null, registeredCommands = null, advisorStageStatus = null, capabilityStatus = null, inferenceStatus = null, inferenceList = null, inferenceGet = null, inferenceCancel = null,englishStatus=null,englishGet=null,optimizerStatus=null,advisorDelivery=null } = {}) {
+export function createControlHandler({ home, settingsPath, stateDir, ledgerPath, version = null, resolveEfforts = null, sessionModel = null, capabilityProbe = null, workingText = null, workingTextInfo = null, listModels = async () => ({ models: [], problems: [] }), listTools = null, toolState = null, now = () => Date.now(), help = {}, interpret = null, setPacket = null, progress = null, advisorProgress = null, rollbackPacket = null, getPacket = null, getInjection = null, getNotice = null, clearNotice = null, clearNotices = null, getPreset = null, inspectPreset = null, presetDismissed = null, getPresetPending = null, getPresetAt = null, clearPresetPending = null, sessionFirstSeen = null, getPresets = null, onSettingsWritten = null, gateSummary = null, registeredCommands = null, advisorStageStatus = null, capabilityStatus = null, inferenceStatus = null, inferenceList = null, inferenceGet = null, inferenceCancel = null,englishStatus=null,englishGet=null,optimizerStatus=null,advisorDelivery=null } = {}) {
   const H = String(home)
-  const cfgPath = join(H, 'po06.json')
+  const settingsFile = () => settingsPath?.() || join(H, 'po06.json')
   const ledger = ledgerPath || join(H, 'po06-wire.jsonl')
   const states = stateDir || join(H, 'po06-state')
 
@@ -397,6 +397,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
         } catch { /* best effort */ }
       }
       if (method === 'GET' && path === API_PREFIX + '/status') {
+        const cfgPath = settingsFile()
         const raw = readJsonSafe(cfgPath)
         const intent = parseEnableIntent(readTextSafe(cfgPath))
         const norm = normalizeSettings(raw || {})
@@ -522,7 +523,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
           traceApi({ k: 'settings', keys: Object.keys(v), by: v.bySession ? Object.keys(v.bySession) : null,
             tier: v.bySession ? Object.values(v.bySession).map((x) => x && x.tier).filter(Boolean) : null })
         } catch { /* best effort */ }
-        const r = writeSettings({ path: cfgPath, patch: body.value || {}, now: now() })
+        const r = writeSettings({ path: settingsFile(), patch: body.value || {}, now: now() })
         // 写盘成功 ⇒ 立刻通知宿主按**新政策**处理（作废政策缓存 / 清掉不该再注入的包 / 作废启用闸门）。
         // 钩子抛错**不得**把这次成功的写入回报成失败（文件已经写进去了，谎报失败更糟）：如实带上 hookError。
         let hook = null
@@ -803,7 +804,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
         const v = body.value || {}
         if (v.forever === true) {
           // 「以后不再显示」= 一条持久的用户设置（不是会话级），写盘失败要如实报。
-          const r = writeSettings({ path: cfgPath, patch: { presetNoticeDismissed: true }, now: now() })
+          const r = writeSettings({ path: settingsFile(), patch: { presetNoticeDismissed: true }, now: now() })
           if (!r || r.ok !== true) return send(500, { ok: false, reason: (r && r.reason) || 'settings-write-failed' })
           if (typeof clearNotices === 'function') clearNotices()
           return send(200, { ok: true, forever: true })
@@ -811,7 +812,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
         // 恢复显示（2026-10-23）：用户点了“以后不再显示”之后，得有一条**可逆**的路，
         // 否则提示一旦关掉就永远回不来（真机上就是这么丢的）。
         if (v.reset === true) {
-          const rr = writeSettings({ path: cfgPath, patch: { presetNoticeDismissed: false }, now: now() })
+          const rr = writeSettings({ path: settingsFile(), patch: { presetNoticeDismissed: false }, now: now() })
           if (!rr || rr.ok !== true) return send(500, { ok: false, reason: (rr && rr.reason) || 'settings-write-failed' })
           return send(200, { ok: true, reset: true })
         }
@@ -823,7 +824,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
         if (!body.ok) return send(400, { ok: false, reason: body.reason })
         const kind = String((body.value || {}).kind || '')
         if (kind === 'disable') {
-          const r = writeSettings({ path: cfgPath, patch: { assist: 'off' }, now: now() })
+          const r = writeSettings({ path: settingsFile(), patch: { assist: 'off' }, now: now() })
           // 与 `/settings` 同一条纪律：写盘成功就通知宿主按新档位处理（清掉不该再注入的包）
           let hook = null
           let hookError = null

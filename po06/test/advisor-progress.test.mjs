@@ -116,8 +116,20 @@ test('超时导致异常也保留已经收到的思考；部分 pass 降为未�
   const out=await invoke({mode:'review_result',question:'验收'},exec)
   assert.equal(out.partial,true)
   assert.equal(out.report.verdict,'unverified')
+  assert.equal(out.directive,'','a partial response must not give the working model a delivery instruction')
   assert.equal(store.get('s1',{runId:out.uiRunId}).stage,'timeout')
   assert.equal(store.get('s1',{runId:out.uiRunId}).reasoning,'还在分析证据')
+})
+
+test('runtime setup rejection still returns a failed review and finishes progress', async () => {
+  const store=createAdvisorProgress()
+  const invoke=createAdvisor({progress:store,resolveRuntime:async()=>{throw Error('provider setup unavailable')}})
+  const out=await invoke({entry:'verify',question:'验收'},exec)
+  assert.equal(out.ok,false)
+  assert.equal(out.reason,'provider setup unavailable')
+  assert.equal(out.reviewPassed,false)
+  assert.equal(out.completionClaimAllowed,false)
+  assert.equal(store.get('s1',{runId:out.uiRunId}).stage,'failed')
 })
 
 test('实际只读循环转发 provider delta、查证事件并按最终 usage 累计', async () => {

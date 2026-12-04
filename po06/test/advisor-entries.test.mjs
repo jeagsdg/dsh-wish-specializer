@@ -1,4 +1,4 @@
-// 三个入口（2026-10-20 重构 3/4）：understand / improve / rework / verify。
+// 四个入口：understand / improve / rework / verify。
 // 老的四个 mode 保留为别名——已有调用方（含我自己过去的用法）不能因此炸掉。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,9 +28,11 @@ test('参数：entry 可选、question 仍是必填', () => {
   assert.ok(ADVISOR_PARAMETERS.required.includes('question'))
 })
 
-test('顾问的措辞里带着两段式与禁施工图', () => {
+test('返工提示要求最小区分动作与停止条件，核验提示约束验收范围', () => {
   const sys = String(ADVISOR_SYSTEM)
-  assert.ok(sys.includes('现在……，是因为……，所以你应当……'), '要给 summary 句式')
-  assert.ok(sys.includes('不写代码'), '禁代码')
-  assert.ok(sys.includes('点拨'), '定位是点拨不是施工')
+  assert.match(sys, /最小的区分动作.*两种结果/)
+  assert.match(sys, /没有新证据时就停/)
+  assert.match(sys, /只核对用户已声明且位于本次范围内/)
+  assert.match(sys, /重要但缺证仍记 unverified/)
+  assert.match(sys, /不写代码/)
 })

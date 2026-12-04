@@ -5135,7 +5135,16 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const body = thinkBody.current
         if (processOpen && body && followThink.current) body.scrollTop = body.scrollHeight
       }, [reasoning, processOpen])
-      const mode = args.mode || (value && value.mode) || (run && run.mode)
+      const entryModes = { understand: 'develop_approach', improve: 'improve_result', rework: 'diagnose_failure', verify: 'review_result' }
+      const mode = (value && value.mode) || (run && run.mode) || entryModes[args.entry] || args.mode
+      const review = mode === 'review_result'
+      const modelPass = report && report.verdict === 'pass'
+      // Model prose may have been produced before a timeout, a stage rejection,
+      // or a source revision. Use the same final conclusion as the working agent.
+      const reviewText = review && report
+        ? ((typeof value.directive === 'string' && value.directive.trim()) || (value.reviewPassed !== true && modelPass
+          ? L('本次复核未能确认通过。请查看各项检查和缺少的证据。', 'The final review did not confirm the checks. See individual results and evidence gaps.') : ''))
+        : ''
       const isContribution = mode === 'develop_approach' || mode === 'improve_result'
       const title = mode === 'improve_result' ? L('顾问 · 产物拔高', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
       const isPartial = !!(value && (value.partial || (value.presentationMeta && value.presentationMeta.partial)))
@@ -5154,8 +5163,9 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const recordingFailed = !!(value && ((value.stageRecording && value.stageRecording.ok === false) || (value.presentationMeta && value.presentationMeta.stageRecording && value.presentationMeta.stageRecording.ok === false)))
       const stagePassed = !!(declaredStage && stageState && stageState.advanceAllowed === true && stageState.ok === true && !isPartial && !(stageState.dependencyStages && stageState.dependencyStages.length) && !recordingFailed)
       const status = staged && !running ? (stagePassed ? L('当前阶段可放行', 'Current stage may advance') : L('当前阶段未放行', 'Current stage cannot advance')) : running ? advisorStage(stage) : isPartial ? (hasRetained ? L('保留部分内容', 'Partial output') : L('未形成结论', 'No usable output'))
+        : review && modelPass ? (value.reviewPassed === true ? L('本次检查项已核实', 'Reviewed checks supported') : advisorVerdict('unverified'))
         : report ? advisorVerdict(report.verdict) : advisorStage(stage)
-      const tone = (staged ? stagePassed : report && !isPartial && report.verdict === 'pass') ? T('ok') : (running || isContribution && ['suggestion','keep'].includes(report?.verdict) && !isPartial) ? T('acc') : T('warn')
+      const tone = (staged ? stagePassed : modelPass && !isPartial && (!review || value.reviewPassed === true)) ? T('ok') : (running || isContribution && ['suggestion','keep'].includes(report?.verdict) && !isPartial) ? T('acc') : T('warn')
       const elapsed = run ? Math.max(0, ((run.finishedAt || state.clock) - run.startedAt) / 1000)
         : value && typeof value.ms === 'number' ? value.ms / 1000 : null
       // 用一个静止的进度条把"还在跑、跑了多久"画出来，比只有一个秒数直观；上限对齐 advisor.js 的 150s，
@@ -5256,15 +5266,15 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
                 (item.ok ? L('已读取', 'Read') : L('未取得', 'Unavailable')) + ' · ' + item.tool + ' · ' + item.target)))) : null) : null),
         h('div', { 'data-po06-advisor-output': true, style: sectionStyle },
           sectionHead('IconCheckOutlineRegular', L('顾问答复内容', 'Advisor reply')),
-          h('p', { 'data-po06-advisor-summary': true, style: { ...textStyle, fontSize: '14px', color: T('fg') } }, report ? report.summary : draftReply || (running
+          h('p', { 'data-po06-advisor-summary': true, style: { ...textStyle, fontSize: '14px', color: T('fg') } }, report ? reviewText || report.summary : draftReply || (running
             ? L('顾问正在分析，答复将显示在这里。', 'The advisor is analyzing; its reply will appear here.')
             : advisorReason((value && (value.reason || value.cut)) || (run && run.reason) || ''))),
           report && typeof report.contribution==='string' && report.contribution ? h('pre', { 'data-po06-advisor-contribution': true, style: { ...textStyle, marginTop:'12px', color:T('fg2') } }, report.contribution) : null,
           report && Array.isArray(report.assumptions) && report.assumptions.length ? h('div', { 'data-po06-advisor-assumptions':true, style:{marginTop:'10px',color:T('fg3')} }, L('待核对的前提', 'Assumptions to check'), h('ul',{style:{paddingLeft:'18px'}},report.assumptions.map((x,i)=>h('li',{key:i},String(x))))) : null,
           isContribution ? h('p',{style:{marginTop:'10px',fontSize:'11px',color:T('fg3')}},mode === 'improve_result' ? L('这是产物拔高建议；落实后比较新旧成果，无实质增益则保留当前。不是验收结果。','Result improvement advice: compare actual old/new results and keep current without a real gain. Not acceptance.') : L('这是独立解题建议，可采纳、修改或反驳；不是验收结果。','Independent solution advice; evaluate, adapt or challenge it. This is not an acceptance verdict.')) : null,
           draftReply ? h('span', { style: { fontSize: '11px', color: T('fg3') } }, L('答复生成中，尚未完成校验', 'Reply streaming; validation pending')) : null,
-          report && report.findings.length ? h('ul', { style: { paddingLeft: '18px', margin: '12px 0' } }, report.findings.map((finding, i) => h('li', { key: i, style: { margin: '7px 0', color: T('fg2') } }, finding.text, refs(finding.evidenceRefs)))) : null,
-          report ? h('div', { style: { marginTop: '12px', color: T('fg2') } },
+          report && !reviewText && Array.isArray(report.findings) && report.findings.length ? h('ul', { style: { paddingLeft: '18px', margin: '12px 0' } }, report.findings.map((finding, i) => h('li', { key: i, style: { margin: '7px 0', color: T('fg2') } }, finding.text, refs(finding.evidenceRefs)))) : null,
+          report && !reviewText ? h('div', { style: { marginTop: '12px', color: T('fg2') } },
             h('div', null, h('span', { style: { color: T('fg3'), marginRight: '8px', fontSize: '12px' } }, L('下一步', 'Next step')), report.nextStep),
             h('div', { style: { marginTop: '6px' } }, h('span', { style: { color: T('fg3'), marginRight: '8px', fontSize: '12px' } }, L('停止条件', 'Stop condition')), report.stopCondition)) : null,
           isPartial ? h('p', { style: { ...textStyle, color: T('warn'), marginTop: '10px', fontSize: '12px' } }, L('仅保留已生成内容，不作为完整验收通过。', 'Retained output only; not a completed acceptance review.')) : null),

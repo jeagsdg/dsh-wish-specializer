@@ -57,6 +57,17 @@ test('顾问自己给的 resolvedClaims 会被应用（销账）', async () => {
   assert.equal(ledger.open('s1').length, 0)
 })
 
+test('a retained partial report cannot add findings or resolve conclusions in the ledger',async()=>{
+  const ledger=createLedger()
+  const existing=ledger.add('s1',{claim:'未解决的问题'},{turn:1})
+  const wrapped=createAdvisorWrapper({ledger,policyFor:()=>({advisor:true})})(async()=>({
+    ok:true,partial:true,report:{findings:[{text:'尚未核对的观察'}],resolvedClaims:[{id:existing.id,status:'resolved'}]},
+  }))
+  const out=await wrapped({question:'证据复查'},execOf())
+  assert.equal(out.partial,true)
+  assert.deepEqual(ledger.open('s1').map(row=>row.claim),['未解决的问题'])
+})
+
 test('顾问关掉：清账，且不改 question', async () => {
   const ledger = createLedger()
   ledger.add('s1', { claim: '旧结论' }, { turn: 1 })

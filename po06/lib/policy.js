@@ -134,10 +134,10 @@ export function packetShapeChanged(before, after) {
   return a !== '' && b !== '' && a !== b
 }
 
-export function readPolicy({ home, readFile, sessionId } = {}) {
+export function readPolicy({ home, path, readFile, sessionId } = {}) {
   const read = readFile || ((p) => { try { return existsSync(p) ? readFileSync(p, 'utf8') : null } catch { return null } })
   let raw = null
-  try { const t = read(join(String(home), 'po06.json')); raw = t ? JSON.parse(t) : null } catch { raw = null }
+  try { const t = read(path || join(String(home), 'po06.json')); raw = t ? JSON.parse(t.replace(/^\uFEFF/, '')) : null } catch { raw = null }
   const p = policyFor(raw || {}, sessionId)
   return { ...p, source: raw ? 'config' : 'default' }
 }

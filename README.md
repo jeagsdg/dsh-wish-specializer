@@ -1,6 +1,6 @@
 # 许愿特化器 · Wish Specializer
 
-**1.0.0-beta.1 试用版** · 通用 Agent 工具与 DSH Web 插件 · 包名 `@dsh-external/dsh-wish-specializer`
+**1.0.0-beta.2 试用版** · 通用 Agent 工具与 DSH Web 插件 · 包名 `@dsh-external/dsh-wish-specializer`
 
 **中文** ｜ [English](README.en.md)
 
@@ -8,11 +8,13 @@
 
 > 如果你（或你的 AI）要**研究这个插件的实现与证据**，请从 [文档索引](docs/INDEX.md) 进入：那里标明了哪些是现行契约、哪些只是历史。
 
-[下载试用包](https://github.com/jeagsdg/dsh-wish-specializer/releases) · [提示词盲评与 1.0 路线图](docs/ROAD-TO-1.0.md)
+[下载试用包](https://github.com/jeagsdg/dsh-wish-specializer/tree/dist-1.0.0-beta.2/downloads) · [提示词盲评与 1.0 路线图](docs/ROAD-TO-1.0.md)
 
 ## 第一次使用
 
-**ZCode** 在新会话中输入 `/wish 做一份每周跟进客户的清单`。只想看看优化后的需求，可以输入 `/wish 只给任务书：做一份每周跟进客户的清单`。首次接入见[安装说明](po06/PORTABLE.md)。
+**顾问** 在 ZCode 输入 `/advisor` 加上你的问题和材料，例如“草稿说桌面和手机都已验证，记录只有桌面截图。请逐项核对”。通用聊天可以加载[顾问技能](po06/skills/wish-advisor/SKILL.md)，程序可以调用[顾问 API](po06/PORTABLE.md#跨-agent-顾问)。
+
+**ZCode** 安装后会在新任务自动使用愿望技能，需要复核时启用顾问。新会话可以直接提出任务，也可以显式输入 `/wish 做一份每周跟进客户的清单`。只想看看优化后的需求，可以输入 `/wish 只给任务书：做一份每周跟进客户的清单`。首次接入见[安装说明](po06/PORTABLE.md)。
 
 **普通聊天** 加载[通用技能](po06/skills/wish-specializer/SKILL.md)，然后像平常一样提出需求。范围清楚的小改动允许直接执行。**代码集成** 使用 `specializeWish(request, generate)`，传入自己的模型回调即可获得工作提示词。CLI、MCP 和 DSH 的接入方法见[通用指南](po06/PORTABLE.md)与下方 DSH 面板说明。
 
@@ -111,13 +113,16 @@
 
 ## 安装
 
-从[本仓库发布页](https://github.com/jeagsdg/dsh-wish-specializer/releases)取得 Beta 的插件包，也可以在源码根目录运行 `npm pack` 生成同名文件。下方用一个新的 Web profile 演示；如果目标 profile 已存在且需要保留设置，请直接执行安装包的那一行。
+从[本仓库发布页](https://github.com/jeagsdg/dsh-wish-specializer/tree/dist-1.0.0-beta.2/downloads)取得 Beta 的插件包，也可以在源码根目录运行 `npm pack` 生成同名文件。下方用一个新的 Web profile 演示；如果目标 profile 已存在且需要保留设置，请直接执行安装包的那一行。
 
 ```powershell
 dsh --profile wish-beta --from-default-profile web --dump-config
-dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.1.tgz
+dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.2.tgz
+node po06/scripts/check-install.mjs --profile wish-beta --activate
 dsh --profile wish-beta
 ```
+
+上述 `node` 命令在源码根目录运行；只下载 tgz 时，改为调用已装插件内的 `po06/scripts/check-install.mjs`。激活一次后，该 profile 的后续任务自动使用标准档和顾问。初始不打开顾问文件读取或内置 Bash，保留已有开关与灰度策略。
 
 - 不要从 npm 装：本项目 `private: true`，registry 上的同名/相似包都不是本项目；
 - 不要装进 0.5.x 所在的 profile：同装配会被 `DOUBLE_INTERCEPT` 守卫拒绝（刻意的）；
@@ -136,7 +141,7 @@ dsh --profile wish-beta
 
 ## 版本与证据
 
-- 本地构建：**1.0.0-beta.1**；上游基础版本：v0.9.4
+- 本地构建：**1.0.0-beta.2**；上游基础版本：v0.9.4
 - 全部套件：`node po06/scripts/run-suites.mjs`；发版门：`node po06/scripts/check-release.mjs`
 - 兼容：最低安装要求 `DSH 0.2.2-rc.1`；本次预设修复以 `DSH 0.2.2-rc.5` 桌面端为准
 - 作者：啃轮胎的西狐 · 💬 QQ 群 **1121399051**（版本公告 / 安装帮助）

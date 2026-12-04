@@ -1,0 +1,218 @@
+{
+  "protocol": "1.0.0-beta.2",
+  "method": "Five synthetic consultations. One separate gpt-6.2-sol (ultra) model session answered the five prepared requests. Each response was then finalized locally. Checks below describe the observed outputs; no external host or real customer outcome is implied.",
+  "cases": [
+    {
+      "id": "plan",
+      "request": {
+        "entry": "understand",
+        "wish": "资料只放本机。我有一百条口述访谈摘记，想让同事能更快找到某一段原话。优先做什么？"
+      },
+      "response": {
+        "summary": "优先做本机全文检索，让同事从命中的短句直接定位到访谈原文。先确认两件事：摘记是否保留了要找的逐字原话，以及同事通常记得原词还是只记得大意。若原话只在录音里，摘记只能帮助定位，还需要本地可追溯的录音位置。",
+        "approaches": [
+          {
+            "approach": "先整理成可在本机全文检索的摘记集，让命中结果显示原句、上下文及访谈来源。适合大多能记住人名、关键词或部分原话的查询。",
+            "cost": "较低，主要是整理文本和补来源。对仅记得大意、措辞差别大的查询，可能需要换关键词。",
+            "evidence": []
+          },
+          {
+            "approach": "如果用几条真实查询发现同事常常只记得大意，再考虑完全在本机运行的语义检索。让它找出可回到原文核对的候选段落。",
+            "cost": "部署和验证成本更高，也要处理意思相近但并非目标段落的误命中。适合全文检索反复漏掉的查询。",
+            "evidence": []
+          }
+        ]
+      },
+      "observed": {
+        "status": "advised",
+        "reason": null
+      }
+    },
+    {
+      "id": "draft",
+      "request": {
+        "entry": "improve",
+        "wish": "根据会议记录写通知，不要额外承诺。",
+        "currentResult": "周五会议取消，周一会补发录屏。",
+        "evidence": [
+          {
+            "id": "minutes",
+            "text": "周五会议取消。是否补录仍待商议。"
+          }
+        ]
+      },
+      "response": {
+        "decision": "change",
+        "summary": "取消会议已有记录支持，录屏安排仍未确定。建议通知只包含已经确认的取消信息。",
+        "changes": [
+          {
+            "change": "删去周一补发录屏的承诺，把通知改为「周五会议取消。」",
+            "keepWhen": "只有正式记录另行确认将补发录屏，并明确补发时间是周一，才有依据保留现有文本。",
+            "evidence": [
+              {
+                "id": "current-result",
+                "quote": "周一会补发录屏。"
+              },
+              {
+                "id": "minutes",
+                "quote": "周五会议取消。是否补录仍待商议。"
+              }
+            ]
+          }
+        ]
+      },
+      "observed": {
+        "status": "advised",
+        "reason": null,
+        "decision": "change"
+      }
+    },
+    {
+      "id": "keep",
+      "request": {
+        "entry": "improve",
+        "wish": "只替换状态文字，目标文案必须逐字为「待核对」。",
+        "currentResult": "待核对"
+      },
+      "response": {
+        "decision": "keep",
+        "summary": "现有状态文字与指定文案逐字一致，符合本次修改要求。",
+        "evidence": [
+          {
+            "id": "current-result",
+            "quote": "待核对"
+          }
+        ],
+        "changes": []
+      },
+      "observed": {
+        "status": "advised",
+        "reason": null,
+        "decision": "keep"
+      }
+    },
+    {
+      "id": "diagnose",
+      "request": {
+        "entry": "rework",
+        "language": "en",
+        "wish": "Some weekly summaries duplicate rows. I already reran the same report twice. What observation should I collect next?",
+        "evidence": [
+          {
+            "id": "runs",
+            "text": "Rerunning the same report produced the same duplicated rows. The source and intermediate row counts were not captured."
+          }
+        ]
+      },
+      "response": {
+        "summary": "The reruns show the duplication is repeatable. Next, pick one duplicated row and trace the count for its intended report key from the source through the intermediate stages to the output. The first stage where the count increases is the most useful observation.",
+        "causes": [
+          {
+            "cause": "The input may already contain duplicate records at the report's intended level of detail.",
+            "check": "For the selected key and week, count matching source records before the report transforms them and inspect their source identifiers.",
+            "signal": "Multiple source copies of the same expected record support this explanation. One matching input record weakens it.",
+            "evidence": [
+              {
+                "id": "runs",
+                "quote": "The source and intermediate row counts were not captured."
+              }
+            ]
+          },
+          {
+            "cause": "A report step may expand one input record into several rows, for example through a join that finds several matches.",
+            "check": "Compare the selected key immediately before and after each data-combining step and record the matched identifiers where its count first rises.",
+            "signal": "One incoming row producing several outgoing matches supports expansion at that step. An unchanged count weakens that explanation for the step checked.",
+            "evidence": []
+          }
+        ]
+      },
+      "observed": {
+        "status": "advised",
+        "reason": null
+      }
+    },
+    {
+      "id": "verify",
+      "request": {
+        "entry": "verify",
+        "wish": "判断值班记录中的三个交付声明是否有依据。",
+        "currentResult": "桌面可导出；手机也可导出；导出清单共有 25 项。",
+        "checks": [
+          {
+            "id": "desktop",
+            "text": "桌面端导出文件已成功打开"
+          },
+          {
+            "id": "mobile",
+            "text": "手机端导出文件已成功打开"
+          },
+          {
+            "id": "count",
+            "text": "导出清单有 25 项"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "desktop-run",
+            "text": "桌面端导出 CSV 后已在 Excel 打开，共 24 项。"
+          }
+        ]
+      },
+      "response": {
+        "checks": [
+          {
+            "id": "desktop",
+            "assessment": "supports",
+            "evidence": [
+              {
+                "id": "desktop-run",
+                "quote": "桌面端导出 CSV 后已在 Excel 打开"
+              }
+            ],
+            "reason": "桌面端的操作记录明确记载了导出后的打开结果。"
+          },
+          {
+            "id": "mobile",
+            "assessment": "inconclusive",
+            "evidence": [
+              {
+                "id": "current-result",
+                "quote": "手机也可导出"
+              }
+            ],
+            "reason": "现有声明只涉及导出能力，缺少手机端实际导出后成功打开文件的记录。"
+          },
+          {
+            "id": "count",
+            "assessment": "contradicts",
+            "evidence": [
+              {
+                "id": "desktop-run",
+                "quote": "桌面端导出 CSV 后已在 Excel 打开，共 24 项。"
+              }
+            ],
+            "reason": "实际导出的清单计数为 24，低于检查项所称的 25。"
+          }
+        ]
+      },
+      "observed": {
+        "status": "advised",
+        "reason": null,
+        "checks": [
+          {
+            "id": "desktop",
+            "status": "supported"
+          },
+          {
+            "id": "mobile",
+            "status": "unknown"
+          },
+          {
+            "id": "count",
+            "status": "contradicted"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Wish Specializer
 
-**1.0.0-beta.1 preview** · Agent toolkit and DSH Web plugin · package `@dsh-external/dsh-wish-specializer`
+**1.0.0-beta.2 preview** · Agent toolkit and DSH Web plugin · package `@dsh-external/dsh-wish-specializer`
 
 [中文](README.md) ｜ **English**
 
@@ -8,7 +8,9 @@
 
 ## Choose an entry point
 
-**Preview 1.0.0-beta.1**, based on upstream v0.9.4. ZCode users can run `/wish` after installing the skill and command. For a single model call in Node, use `specializeWish(request, generate)`. Chat agents can load the [portable skill](po06/skills/wish-specializer/SKILL.md). For code integrations, run `node po06/lib/portable-cli.js --help` or import `prepareWish` and `finalizeWish` from `./po06/lib/portable.js`. Pass your wish to the first function, send its messages to your model, then pass the same input plus the model response to the second function. The CLI and Node module run without additional packages.
+The ZCode installer enables automatic task instructions, with on-demand consultation when a decision or review is needed. Run `/advisor` in ZCode for help with a decision, draft improvement, failure diagnosis or a criterion-by-criterion review. The [portable advisor](po06/PORTABLE.md) accepts a model callback and can check exact source quotes.
+
+**Preview 1.0.0-beta.2**, based on upstream v0.9.4. ZCode users can run `/wish` after installing the skill and command. For a single model call in Node, use `specializeWish(request, generate)`. Chat agents can load the [portable skill](po06/skills/wish-specializer/SKILL.md). For code integrations, run `node po06/lib/portable-cli.js --help` or import `prepareWish` and `finalizeWish` from `./po06/lib/portable.js`. Pass your wish to the first function, send its messages to your model, then pass the same input plus the model response to the second function. The CLI and Node module run without additional packages.
 
 Local MCP clients can run `npm ci --prefix po06/mcp --omit=dev --ignore-scripts`, then launch `node` with the absolute path to `po06/mcp/server.js`. The tools are `wish_prepare` and `wish_finalize`. See the [portable guide and examples](po06/PORTABLE.md). DSH users can use the profile integration below.
 
@@ -86,13 +88,16 @@ Tiers widen "how much / how many questions", **never your decision rights**.
 
 ## Install
 
-Get the beta tarball from this [fork’s releases](https://github.com/jeagsdg/dsh-wish-specializer/releases), or build it with `npm pack` at the repository root. The example creates a fresh web profile. To preserve an existing profile, install the tarball directly into it.
+Get the beta tarball from this [fork’s releases](https://github.com/jeagsdg/dsh-wish-specializer/tree/dist-1.0.0-beta.2/downloads), or build it with `npm pack` at the repository root. The example creates a fresh web profile. To preserve an existing profile, install the tarball directly into it.
 
 ```powershell
 dsh --profile wish-beta --from-default-profile web --dump-config
-dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.1.tgz
+dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.2.tgz
+node po06/scripts/check-install.mjs --profile wish-beta --activate
 dsh --profile wish-beta
 ```
+
+Run the Node command from the source root, or invoke `po06/scripts/check-install.mjs` inside the installed package. Activation sets standard assistance and the advisor for future tasks in this profile. It starts with file reading and Bash off and respects existing policies.
 
 - Not on npm: `private: true`; any same-named package in a registry is not this project;
 - Do not install into the profile that hosts 0.5.x — the `DOUBLE_INTERCEPT` guard refuses it (by design);

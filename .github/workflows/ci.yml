@@ -44,8 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Run portable core and CLI tests
-        run: node --test po06/test/portable-core.test.mjs po06/test/portable-cli.test.mjs
+      - name: Run portable core, CLI and advisor tests
+        run: node --test po06/test/portable-core.test.mjs po06/test/portable-cli.test.mjs po06/test/portable-advisor.test.mjs po06/test/zcode-session-start.test.mjs
       - name: Verify packed entry points on Windows
         if: matrix.os == 'windows-latest' && matrix.node == '24'
         run: node po06/scripts/install-drill.mjs --report-dir "${{ runner.temp }}/po06-reports"

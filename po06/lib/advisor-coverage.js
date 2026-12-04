@@ -88,13 +88,15 @@ export function createAdvisorCoverage({home, limit=COVERAGE_LIMIT}={}) {
   const store = {
     reportProblem(reason) { const state=stores.get(store); if(state) state.problem=boundedText(reason,100) || 'coverage-record-failed' },
     history({sessionId,requestId}={}) { const sid=safeId(sessionId), rid=safeId(requestId); return sid&&rid ? clone(rows.filter(r=>r.sessionId===sid&&r.requestId===rid)) : [] },
-    feedback({sessionId, root, readEnabled=false, revisionMarker}={}) {
+    feedback({sessionId, requestIds, root, readEnabled=false, revisionMarker}={}) {
       const sid=safeId(sessionId), issues=new Map(), targets=new Map(), hashes=new Map()
+      const selectedRequests = requestIds === undefined ? null : new Set(requestIds.filter(safeId))
       let bytesLeft=8*1024*1024
       const limits=loadProblem ? [loadProblem] : []
       if(rows.length>=max) limits.push('coverage-history-at-capacity')
       if(stores.get(store)?.problem && !limits.includes(stores.get(store).problem)) limits.push(stores.get(store).problem)
-      for(const row of rows.filter(r=>r.sessionId===sid)) {
+      for(const row of rows) {
+        if (row.sessionId !== sid || (selectedRequests && !selectedRequests.has(row.requestId))) continue
         const checked=evidenceForRow(row,root,readEnabled,revisionMarker,m=>{
           const key=JSON.stringify([m.path,m.kind])
           if(!hashes.has(key)) {

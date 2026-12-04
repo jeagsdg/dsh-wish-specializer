@@ -110,12 +110,12 @@ test('unchanged capability/contribution authority stays historical; claim-policy
  assert.equal(requiredReviews.items.required.join(),'scope,focus')
  assert.equal(historicalDelivery.requiredScopes.items.enum.includes('general'),true)
  assert.equal(requiredScopes.items.enum.includes('general'),false,'schema 不许再给出 delivery 内非法的取值')
- // 贡献提示词是**有意**改的（2026-10-19 愿望式）：不再与历史逐字一致，但边界必须还在。
+ // Contribution prompts deliberately differ from history while preserving the advisory boundary.
  for(const mode of ['develop_approach','improve_result'])for(const en of [false,true]){
   const sys=contribution.contributionSystem(mode,en)
-  assert.ok(sys.includes(en?'Raise the ceiling':'往上抬'),mode+' '+(en?'en':'zh')+' 要写明「往上抬」')
+  assert.ok(sys.includes(en?'one decision that will change the outcome most':'最能改变结果的一项决定'),mode+' '+(en?'en':'zh'))
   assert.ok(sys.includes(en?'no code':'不写代码'),'不写代码')
-  assert.ok(sys.includes(en?'Defect:':'缺陷：'),'只有缺陷可稍具体')
+  assert.ok(sys.includes(en?'location and observable effect':'位置和可观察事实'),'偏差须有定位与观察')
   assert.ok(sys.includes('checks'),'checks 仍要显式声明为空')
   assert.notEqual(sys,originalContribution.contributionSystem(mode,en),'这是有意的口径变化')
  }
@@ -139,7 +139,7 @@ test('actual adviser system and supplied history match turn305 for both contribu
   const noSystem=(x)=>({...stripPayload(x),system:undefined})
   assert.deepEqual(noSystem(inputs[0]),noSystem(inputs[1]),mode+' '+englishMode)
   assert.notEqual(inputs[0].system,inputs[1].system,mode+' '+englishMode+'：贡献 system 提示是有意改过的')
-  assert.ok(/往上抬|Raise the ceiling/.test(inputs[1].system),mode+' '+englishMode+'：当前 system 是愿望式口径')
+  assert.ok(/最能改变结果的一项决定|one decision that will change the outcome most/.test(inputs[1].system),mode+' '+englishMode)
  }}finally{rmSync(root,{recursive:true,force:true})}
 })
 

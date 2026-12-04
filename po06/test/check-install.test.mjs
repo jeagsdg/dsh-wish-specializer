@@ -78,12 +78,16 @@ function fixture(o = {}) {
   const stub = join(home, 'fake-dsh.cjs')
   const dump = o.notInBundles
     ? 'profile p1\n  layer: @dsh-external/something-else\n'
-    : 'profile p1\n  layer: ' + PKG + '\n  patch: cordis.patch.yml\n'
+    : '# == ' + PKG + '\n- id: dsh-wish-specializer\n  name: ' + PKG + '\n' +
+      (o.duplicate ? '- id: dsh-wish-specializer\n  name: ' + PKG + '\n' : '')
   writeFileSync(stub, 'console.log(' + JSON.stringify(dump) + ')\n', 'utf8')
   if (!o.noEnableFile) {
-    writeFileSync(join(home, 'po06.json'),
+    if (o.unreadableEnableFile) mkdirSync(join(home, 'po06.json'))
+    else writeFileSync(join(home, 'po06.json'), o.sharedConfig ??
       JSON.stringify({ settingsVersion: 1, enabled: o.enable !== false, rollout: { mode: 'all' } }), 'utf8')
   }
+  if (o.localConfig) writeFileSync(join(profile, 'po06.json'), o.localConfig, 'utf8')
+  if (o.legacyConfig) writeFileSync(join(home, 'prompt-optimizer.json'), o.legacyConfig, 'utf8')
   return home
 }
 const copyOfRepoFile = (rel) => readFileSync(join(REPO, rel), 'utf8')
@@ -96,11 +100,53 @@ function run(o = {}, extra = []) {
   // 包没装时不该去验证装配层（脚本自己也会跳过），所以那种夹具不注入桩命令。
   if (!o.noPkg) args.push('--dsh', '"' + process.execPath + '" "' + join(home, 'fake-dsh.cjs') + '"')
   try {
-    return { exit: 0, stdout: execFileSync(process.execPath, args, { encoding: 'utf8', cwd: REPO }), home, jsonPath }
+    return { exit: 0, stdout: execFileSync(process.execPath, args, { encoding: 'utf8', cwd: REPO,
+      env:{...process.env,DSH_PO06_CONFIG:o.override || ''} }), home, jsonPath }
   } catch (e) {
     return { exit: e.status, stdout: String(e.stdout || ''), home, jsonPath }
   }
 }
+
+t('激活新 profile 只创建独立的标准档配置，顾问启用且不自动授权工具', () => {
+  const r = run({noEnableFile:true}, ['--activate'])
+  eq(r.exit, 0, r.stdout)
+  const local = join(r.home, 'profiles', 'p1', 'po06.json')
+  const saved = JSON.parse(readFileSync(local, 'utf8'))
+  eq(saved, {settingsVersion:1,enabled:true,rollout:{mode:'all'},tier:'standard',advisor:true,readTools:false,bash:false})
+  eq(existsSync(join(r.home,'po06.json')),false)
+  eq(JSON.parse(readFileSync(r.jsonPath,'utf8')).activation,{status:'activated',path:local})
+})
+
+t('已有明确配置或无法读取的配置仍优先，激活不修改共享和本地设置', () => {
+  const off = '{"settingsVersion":1,"enabled":false,"rollout":{"mode":"off"}}'
+  const allowlist = '{"settingsVersion":1,"enabled":true,"rollout":{"mode":"allowlist","sessions":["known"]}}'
+  for (const o of [{sharedConfig:off},{sharedConfig:allowlist},{sharedConfig:'{malformed'},
+    {unreadableEnableFile:true},{noEnableFile:true,legacyConfig:off},{noEnableFile:true,override:'C:/dsh-profile-existing-override.json'},
+    {noEnableFile:true,localConfig:off}]) {
+    const r=run(o,['--activate'])
+    eq(r.exit,0,r.stdout)
+    const activation=JSON.parse(readFileSync(r.jsonPath,'utf8')).activation
+    eq(activation.status,'preserved')
+    const local=join(r.home,'profiles','p1','po06.json')
+    if (o.localConfig) eq(readFileSync(local,'utf8'),off)
+    else eq(existsSync(local),false)
+    if (o.sharedConfig !== undefined) eq(readFileSync(join(r.home,'po06.json'),'utf8'),o.sharedConfig)
+  }
+})
+
+t('装配失败、重装旧件或同时存在两份拦截器时，激活不创建配置', () => {
+  for (const o of [{noPkg:true},{notInBundles:true},{oldPlugin:true},{duplicate:true},{tamperLib:true}]) {
+    const r=run({...o,noEnableFile:true},['--activate'])
+    eq(r.exit,1,r.stdout)
+    eq(existsSync(join(r.home,'profiles','p1','po06.json')),false)
+  }
+  const home=fixture({noEnableFile:true})
+  const args=[SCRIPT,'--home',home,'--profile','../p1','--activate']
+  let exit=0
+  try { execFileSync(process.execPath,args,{encoding:'utf8',stdio:'pipe'}) } catch (error) {exit=error.status}
+  eq(exit,1)
+  eq(existsSync(join(home,'profiles','p1','po06.json')),false)
+})
 
 // ── ① 全绿：逐文件相同 + 有 bundle 层 + 启用配置可解析 ──────────────────
 t('全绿：报"可以开始试了"、退出码 0、逐文件比对无差异', () => {

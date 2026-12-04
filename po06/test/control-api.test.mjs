@@ -47,6 +47,23 @@ const call = async (handler, opts) => { const res = fakeRes(); await handler(fak
 const GET = (handler, url, headers) => call(handler, { method: 'GET', url, headers })
 const POST = (handler, url, body, headers = {}) => call(handler, { method: 'POST', url, body, headers: { [WRITE_HEADER]: '1', ...headers } })
 
+await t('profile 的界面档位与独立配置一致，只覆盖指定会话', async () => {
+  const home=tmp(), profileDir=join(home,'profiles','trial'), path=join(profileDir,'po06.json')
+  mkdirSync(profileDir,{recursive:true})
+  writeFileSync(path,JSON.stringify({settingsVersion:1,enabled:true,rollout:{mode:'all'},tier:'standard',advisor:true,readTools:false,bash:false}))
+  const handler=createControlHandler({home,settingsPath:()=>path})
+  const before=(await GET(handler,API_PREFIX+'/status')).body
+  eq(before.enabled,true)
+  eq(before.described.tier,'standard')
+  eq([before.settings.advisor,before.settings.readTools,before.settings.bash],[true,false,false])
+  eq((await POST(handler,API_PREFIX+'/settings',{bySession:{quiet:{tier:'off'}}})).status,200)
+  const updated=JSON.parse(readFileSync(path,'utf8'))
+  eq(updated.bySession.quiet.tier,'off')
+  eq(updated.enabled,true)
+  eq(updated.rollout.mode,'all')
+  eq(existsSync(join(home,'po06.json')),false)
+})
+
 // ── ① 信任判据（逐条钉死）────────────────────────────────────────────
 await t('isLoopbackAuthority：只认 127/8、localhost、[::1]（可带端口）', () => {
   for (const good of ['127.0.0.1', '127.0.0.1:3080', '127.1.2.3:1', 'localhost', 'localhost:3080', '[::1]', '[::1]:3080', 'LOCALHOST:80']) {

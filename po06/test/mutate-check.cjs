@@ -1953,8 +1953,8 @@ const MUTANTS = [
     testFile: 'test/wire.test.mjs',
     // Both pre-send checks read the same snapshot. Force permission there so
     // the mutant exercises the actual model call, not an already gated path.
-    from: '  run.policy = readPolicy({ home: DSH_HOME, sessionId: sid })',
-    to: '  run.policy = { ...readPolicy({ home: DSH_HOME, sessionId: sid }), injectPacket: true } /*MUTANT*/',
+    from: '  run.policy = policyInProfile(sid)',
+    to: '  run.policy = { ...policyInProfile(sid), injectPacket: true } /*MUTANT*/',
     expectFailIncludes: ['pre-send gate and assist=off refuse model calls and packet publication'],
   },
   {

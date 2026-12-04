@@ -59,6 +59,49 @@ test('actual advisor result exposes acceptance separately and persists gaps',asy
  }finally{rmSync(root,{recursive:true,force:true})}
 })
 
+test('the delivery review isolates archived requests and still honors failures in the current request',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'advisor-current-delivery-'));try {
+  writeFileSync(join(root,'app.js'),'current evidence')
+  const events=[], coverage=createAdvisorCoverage()
+  const session={id:'s',snapshotEvents:()=>events}
+  const addRequest=(seq,text)=>events.push({seq,type:'user/message',data:{id:'request-'+seq,source:{kind:'user'},content:[{type:'text',text}]}})
+  let taskStart=0
+  const invoke=createAdvisor({coverage,taskContext:()=>({sourceRequestId:events[taskStart].data.id,inputs:events.slice(taskStart).map(e=>({id:e.data.id,seq:e.seq}))}),resolveRuntime:async()=>({
+   ok:true,cwd:root,readTools:true,cfg:{provider:'p',model:'m'},llm:{stream:options=>(async function*(){
+    const {coverage:current}=JSON.parse(options.messages[0].content[0].text)
+    const covered=current.rows.find(row=>row.scope==='code'&&row.focus==='checked artifact')
+    const result=report('satisfied');result.checks=[{criterion:'required coverage',status:'satisfied',evidenceRefs:[covered.id]}]
+    yield {type:'text-delta',text:JSON.stringify(result)}
+   })()},
+  }),runLoop:async options=>{
+   const input=JSON.parse(options.messages[0].content[0].text)
+   const result=report(input.review.focus==='checked artifact'?'satisfied':'failed');result.checks[0].criterion=input.review.focus
+   return {text:JSON.stringify(result),trace:[]}
+  }})
+  const dispatch=args=>invoke({entry:'verify',question:'check evidence',files:[{path:'app.js',purpose:'actual artifact'}],...args},{agent:{session}})
+  addRequest(1,'Review the earlier task.')
+  assert.ok((await dispatch({scope:'code',focus:'archived defect'})).openIssues.some(i=>i.criterion==='archived defect'))
+  taskStart=1
+  addRequest(2,'Review a different task in the same session.')
+  assert.equal((await dispatch({scope:'code',focus:'checked artifact'})).reviewPassed,true)
+  const delivery={scope:'delivery',focus:'delivery coverage',requiredReviews:[{scope:'code',focus:'checked artifact'}]}
+  const current=await dispatch(delivery)
+  assert.equal(current.completionClaimAllowed,true,JSON.stringify(current.openIssues))
+  assert.deepEqual(current.openIssues,[])
+  await dispatch({scope:'code',focus:'current confirmed defect'})
+  const blocked=await dispatch(delivery)
+  assert.equal(blocked.completionClaimAllowed,false)
+  assert.ok(blocked.openIssues.some(i=>i.criterion==='current confirmed defect'&&i.status==='failed'))
+  assert.ok(blocked.openIssues.every(i=>i.requestId==='human:2'))
+  addRequest(3,'Clarification for the same task.')
+  assert.equal((await dispatch({scope:'code',focus:'checked artifact'})).reviewPassed,true)
+  const continued=await dispatch(delivery)
+  assert.equal(continued.completionClaimAllowed,false)
+  assert.ok(continued.openIssues.some(i=>i.criterion==='current confirmed defect'&&i.status==='failed'&&i.requestId==='human:2'))
+  assert.ok(coverage.history({sessionId:'s',requestId:'human:1'}).length)
+ }finally{rmSync(root,{recursive:true,force:true})}
+})
+
 test('focused line range may pass only its focus; general cannot claim whole-artifact acceptance',async()=>{
  const root=mkdtempSync(join(tmpdir(),'advisor-range-'));try{
   writeFileSync(join(root,'app.js'),'first\nsecond\nthird\n')
@@ -173,7 +216,7 @@ test('acceptance banner lands in the tool output for the real tank-case shape',a
  assert.ok(text.startsWith('【顾问验收未通过 · 不得宣称完成】'),'横幅以JSON字段与报告同一步抵达模型')
  assert.ok(text.includes('通过 0 项 · 未通过 4 项 · 未验证 1 项'),'计数要能直接读出未通过数量')
  assert.ok(text.includes('不得宣称完成'),'横幅要明说不得宣称完成')
- assert.ok(text.includes('不代表整体通过') && text.includes('定向复核'),'要写清局部通过边界与补救方式')
+ assert.match(text,/结论限于本次 scope\/focus。修复或补证后沿用该范围复核/)
  assert.ok(text.includes('先修炮塔破面再同机位重渲'),'下一步动作要随横幅带出')
  assert.ok(acceptanceBanner({mode:'review_result',ok:true,invocationSucceeded:true,reviewPassed:true,report:{verdict:'pass',checks:[{criterion:'x',status:'satisfied'}]}})==='','通过时不加横幅')
  assert.ok(acceptanceBanner({mode:'review_result',ok:false,reason:'advisor-invalid-citation'}).includes('顾问调用未成功'))

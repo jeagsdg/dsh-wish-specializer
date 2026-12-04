@@ -47,7 +47,7 @@ export function createAdvisorWrapper({ ledger, policyFor }) {
         if (n > 0) withPrior = { ...out, priorConclusions: n }
       }
       try {
-        if (sid && out && out.ok === true) {
+        if (sid && out?.ok === true && out.partial !== true) {
           const rep = out.report || {}
           for (const c of Array.isArray(rep.checks) ? rep.checks : []) {
             if (c && c.status === 'failed') ledger.add(sid, { claim: c.criterion, kind: 'check', authority: 'check', severity: 'major', evidence: c.evidenceRefs || [] })

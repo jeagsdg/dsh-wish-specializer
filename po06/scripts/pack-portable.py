@@ -9,10 +9,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = (
     "LICENSE", "PORTABLE.md", "skills/wish-specializer/SKILL.md", "zcode/commands/wish.md",
-    "lib/portable.js", "lib/portable-cli.js", "lib/optimizer-protocol.js",
+    "skills/wish-advisor/SKILL.md", "zcode/commands/advisor.md", "zcode/task-rules.md", "zcode/session-start.mjs", "scripts/install-zcode.mjs",
+    "lib/portable-advisor.js", "lib/portable.js", "lib/portable-cli.js", "lib/optimizer-protocol.js",
     "lib/ask-instruction.js", "lib/recurring-prompts.js", "mcp/server.js", "mcp/package.json",
     "mcp/package-lock.json", "mcp/integration.test.js",
-    "test/portable-core.test.mjs", "test/portable-cli.test.mjs",
+    "test/zcode-session-start.test.mjs", "test/portable-advisor.test.mjs", "test/portable-core.test.mjs", "test/portable-cli.test.mjs",
 )
 
 
@@ -29,9 +30,9 @@ def build(destination):
     package = {
         "name": "wish-specializer-portable", "private": True,
         "version": manifest["version"], "license": manifest["license"], "type": "module",
-        "engines": {"node": ">=20"}, "exports": "./lib/portable.js",
+        "engines": {"node": ">=20"}, "exports": {".": "./lib/portable.js", "./advisor": "./lib/portable-advisor.js"},
         "bin": {"wish-specializer": "./lib/portable-cli.js"},
-        "scripts": {"test": "node --test test/portable-core.test.mjs test/portable-cli.test.mjs"},
+        "scripts": {"test": "node --test test/portable-core.test.mjs test/portable-cli.test.mjs test/portable-advisor.test.mjs test/zcode-session-start.test.mjs"},
     }
     destination.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=destination.parent, delete=False) as temp:

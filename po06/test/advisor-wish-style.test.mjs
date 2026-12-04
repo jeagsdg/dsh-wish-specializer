@@ -1,19 +1,16 @@
-// 顾问的"声音"（2026-10-20 重构）：两段式、512 token、禁施工图。
-//
-// 用户给的形态（是思想，不是死条文）：
-//   [顾问的理解] 现在……，是因为……，所以你应当……
-//   [具体建议]   1. …… 2. ……
-// 三条硬约束：不给代码/步骤；不写祈使命令；512 token 上限（超了先砍例子、保住病因与最关键一条）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { advisorDirective } from '../lib/advisor.js'
 import { renderAdvisorVoice, estimateTokens, deBuild, ADVISOR_TOKEN_LIMIT } from '../lib/advisor-voice.js'
 
-test('两段式：先理解，再具体建议', () => {
-  const d = advisorDirective({ verdict: 'gaps', summary: '整台车读起来像玩具，先把体量感立起来。', checks: [{ criterion: '轮廓比例', status: 'failed' }], findings: [] })
+test('先说明关键取舍，再给可采用方向', () => {
+  const d = advisorDirective({ verdict: 'suggestion', summary: '双窗格便于对照，但窄窗口只能容纳一个表格。',
+    contribution: '窄窗口保留完整表格，通过标签切换基准数据；宽窗口再并排展示。', checks: [],
+    assumptions: ['用户主要在桌面比较两份报价。'], nextStep: '先确认客户使用的最窄窗口能显示价格与单位。' }, 'develop_approach')
   assert.ok(d.includes('【顾问的理解】'), '要有理解段')
   assert.ok(d.includes('【具体建议】'), '要有建议段')
   assert.ok(d.indexOf('【顾问的理解】') < d.indexOf('【具体建议】'), '顺序固定')
+  assert.match(d, /双窗格便于对照[\s\S]*桌面比较两份报价[\s\S]*保留完整表格[\s\S]*最窄窗口/)
 })
 
 test('去施工图：代码块与行内代码都不出现', () => {
@@ -75,4 +72,39 @@ test('the ask tool name survives advisor cleanup, including inline formatting', 
 test('英文文本不误伤正常单词', () => {
   const d = renderAdvisorVoice({ verdict: 'gaps', summary: 'The surface reads as plastic because the highlight is uniform.', checks: [] }, { english: true })
   assert.ok(d.includes('surface'), '英文单词要留着')
+})
+
+test('improve retains material evidence, expected gain and the condition for keeping the old result', () => {
+  const d = advisorDirective({ verdict: 'suggestion', summary: 'The table hides unit prices in a separate tab.',
+    findings: [{ text: 'The total price is visible next to each supplier, while the unit price is in a separate tab.', evidenceRefs: ['R0'] }],
+    contribution: 'Place unit and total prices in adjacent columns to make price differences readable in one scan.',
+    nextStep: 'Compare how many tab changes a reviewer needs to spot the highest unit price.',
+    stopCondition: 'Keep the original if both prices already fit in the comparison view.' }, 'improve_result', { english: true })
+  assert.match(d, /separate tab\. \[R0\]/)
+  assert.match(d, /adjacent columns.*one scan/)
+  assert.match(d, /how many tab changes/)
+  assert.match(d, /Keep the original if both prices already fit/)
+  assert.doesNotMatch(d, /Delivery|Verification/)
+})
+
+test('rework preserves the discriminating action and stopping condition', () => {
+  const report = { verdict: 'unverified', summary: '延长等待后仍在同一处退出；文件损坏和解析问题都可能解释现象。',
+    findings: [{ text: '两次导入均在读取表头后退出。', evidenceRefs: ['E3'] }],
+    nextStep: '导入一份只有表头的有效文件。如果同样退出，先查解析器；如果成功，检查原文件内容。',
+    stopCondition: '文件和运行条件未变、错误原样重现时，停止重试。' }
+  const d = advisorDirective(report, 'diagnose_failure')
+  assert.match(d, /读取表头后退出。 \[E3\]/)
+  assert.match(d, /如果同样退出，先查解析器；如果成功，检查原文件内容/)
+  assert.match(d, /错误原样重现时，停止重试/)
+  assert.doesNotMatch(d, /验收|先问用户/)
+})
+
+test('oversized user decision renders a reference to the complete structured question and choices', () => {
+  const item = '请选择适用于这份结果的计价方式'.repeat(200)
+  const report = { verdict: 'need_user', summary: '报价单里不存在双方都认可的计价口径。',
+    ask: { question: item, options: ['固定单价', '分段计价', '另列售后费用'] } }
+  const d = advisorDirective(report, 'develop_approach')
+  assert.match(d, /ask_user_question.*report\.ask.*等待用户回答/)
+  assert.ok(estimateTokens(d) <= ADVISOR_TOKEN_LIMIT)
+  assert.equal(report.ask.options.length, 3)
 })

@@ -22,6 +22,7 @@
 //    ——正是 ADR-0030 禁止的机械映射。因此只有带 0.6 自己的 `settingsVersion` 标记的配置才算数。
 
 import { join } from 'node:path'
+import { lstatSync, readFileSync } from 'node:fs'
 import { normalizeRollout, decideEnabled } from './rollout.js'
 
 /** 未决状态的统一表示：**不启用**。 */
@@ -195,9 +196,27 @@ export function pickEnableIntent(primaryText, legacyText) {
  * 启用配置的文件名。`DSH_PO06_CONFIG` 可覆盖（测试与多实例用）。
  * 独立成函数是为了让"路径决定"也能被单测钉住，而不是埋在插件入口里。
  */
-export function resolveEnableConfigPath({ home, env = {} } = {}) {
+export function resolveEnableConfigPath({ home, profileDir, env = {} } = {}) {
   const override = env && typeof env.DSH_PO06_CONFIG === 'string' && env.DSH_PO06_CONFIG ? env.DSH_PO06_CONFIG : null
-  return override || join(home || '.', 'po06.json')
+  const shared = join(home || '.', 'po06.json')
+  if (override || !profileDir || enableConfigExists(shared)) return override || shared
+  const local = profileEnableConfigPath(profileDir)
+  return enableConfigExists(local) ? local : shared
+}
+
+export function profileEnableConfigPath(profileDir) {
+  return join(profileDir, 'po06.json')
+}
+
+// An unreadable path or broken link is still an existing configuration choice.
+export function enableConfigExists(path) {
+  try { lstatSync(path); return true } catch (error) { return error.code !== 'ENOENT' }
+}
+
+export function readEnableConfig(path) {
+  try { return readFileSync(path, 'utf8') } catch (error) {
+    return error.code === 'ENOENT' && !enableConfigExists(path) ? null : ''
+  }
 }
 
 /** 旧路径（只读回退）。**不要**往这里写 0.6 的配置：那是 0.5.x 的文件。 */

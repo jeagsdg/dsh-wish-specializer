@@ -44,6 +44,7 @@ function contents(files, pkg, prefix) {
     hasBundleLayer: files.includes(prefix + 'cordis.patch.yml'),
     hasTestDir: files.some((file) => file.startsWith(prefix + 'test/')),
     hasScriptsDir: files.some((file) => file.startsWith(prefix + 'scripts/')),
+    hasDevScripts: files.some((file) => file.startsWith(prefix + 'scripts/') && !['scripts/install-zcode.mjs', 'scripts/check-install.mjs'].some(name => file === prefix + name)),
     hasNodeModules: files.some((file) => file.split('/').includes('node_modules')),
     hasEvalDir: evalFiles.length > 0,
     hasStrayEvalFiles: evalFiles.some((file) => !holdout(file)),
@@ -58,10 +59,13 @@ function imports(pkg, cwd, env) {
     const name = process.argv[1]
     const host = await import(name)
     const portable = await import(name + '/portable')
+    const advisor = await import(name + '/advisor')
     assert.equal(typeof host.apply, 'function')
     assert.equal(typeof portable.prepareWish, 'function')
     assert.equal(typeof portable.finalizeWish, 'function')
-    console.log(JSON.stringify({ exports: Object.keys(host).sort(), portableExports: Object.keys(portable).sort() }))
+    assert.equal(typeof advisor.consultAdvisor, 'function')
+    assert.equal(advisor.prepareAdvice({ entry: 'verify', wish: 'Check export' }).reason, 'no-checks')
+    console.log(JSON.stringify({ exports: Object.keys(host).sort(), portableExports: Object.keys(portable).sort(), advisorExports: Object.keys(advisor).sort() }))
   `, pkg.name], cwd, env)
   if (run.status !== 0) return { ok: false, error: run.error?.message || run.stderr.trim() }
   return { ok: true, ...JSON.parse(run.stdout) }
@@ -98,7 +102,7 @@ function drillPackage(cwd, stage, prefix, env) {
     steps.command = command(pkg, files, packageDir, env)
     const ok = check.onlyDeclared && check.missing.length === 0 && check.libCount > 0
       && check.hasBundleLayer && check.hasHoldout && !check.hasStrayEvalFiles
-      && !check.hasTestDir && !check.hasScriptsDir && !check.hasNodeModules
+      && !check.hasTestDir && !check.hasDevScripts && !check.hasNodeModules
       && steps.standaloneImport.ok && steps.command.ok
     return { ok, steps, packageDir }
   } catch (error) {

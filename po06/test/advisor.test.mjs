@@ -120,6 +120,7 @@ test('卡片声明必须合宿主契约（缺 card 或非法 kind 会让它只�
   assert.equal(call.card, 'generic', 'card 是必填字段')
   assert.ok(KINDS.includes(call.kind), 'kind 必须在宿主枚举里，实际=' + call.kind)
   assert.equal(definition.presentCall({ mode: 'diagnose_failure', question: 'q' }).title.includes('失败诊断'), true)
+  assert.equal(definition.presentCall({ entry: 'improve', question: 'q' }).title.includes('产物拔高'), true)
   // 用量必须随投影带给卡片（走 A：页脚显示这次咨询的 token）
   const um = definition.output.presentationMeta({}, { ok: true, usage: { inputTokens: 12450, outputTokens: 3676, cacheReadTokens: 25344, totalTokens: 41470 } })
   assert.deepEqual(um.usage, { in: 12450, out: 3676, cache: 25344, total: 41470 }, 'usage 必须被投影（含合计）')
@@ -136,6 +137,15 @@ test('卡片声明必须合宿主契约（缺 card 或非法 kind 会让它只�
   assert.ok(okCard.content[0].text.includes('有缺口'), '结论要出现在卡上')
   assert.ok(okCard.content[0].text.includes('unverified'), '验收状态要逐条列出')
   assert.ok(okCard.content[0].text.includes('E3'), '证据编号要带上，可核')
+  const unconfirmed = definition.output.presentationMeta({}, {
+    ok: true, mode: 'review_result', reviewPassed: false, report: {
+      verdict: 'unverified', summary: '证据齐全，可以交付。', nextStep: '直接发布。', stopCondition: '全部完成。',
+      findings: [], checks: [{ criterion: '能运行', status: 'unverified', evidenceRefs: [] }],
+    },
+  })
+  const text = definition.presentResult({}, { meta: unconfirmed }).content[0].text
+  assert.match(text, /本次范围仍有待核实/)
+  assert.doesNotMatch(text, /可以交付|直接发布|全部完成/)
   const badCard = definition.presentResult({}, { meta: definition.output.presentationMeta({}, { ok: false, reason: 'assist-off' }) })
   assert.ok(badCard.content[0].text.includes('assist-off'), '被拒的原因也要看得见')
 })

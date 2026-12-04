@@ -1,7 +1,7 @@
 // P8 · **装好了吗？装的是这一份吗？** —— 跑真实项目**之前**的自检。
 //
 //   node po06/scripts/check-install.mjs [--profile po06beta] [--home <DSH_HOME>]
-//                                       [--expect-version <v>] [--json out.json] [--dsh <cmd>]
+//                                       [--expect-version <v>] [--json out.json] [--dsh <cmd>] [--activate]
 //
 // `--dsh`（或环境变量 `DSH_PO06_DSH`）用于**指定 dsh 命令**：默认 `dsh`，取自 PATH。
 // 为什么要有它（2026-10-06）：装配层的验证要跑一次 `--dump-config`，而**不是每台机器都装了 dsh**
@@ -16,11 +16,11 @@
 // 这三条的共同点是：**失败时不报错，只是行为像没装**。所以把它做成一条命令，
 // 让"准备好了"变成一个**可复核的断言**，而不是"应该没问题吧"。
 //
-// 本脚本不调模型、不花钱；只读文件 + 跑一次 `--dump-config`（不启动服务）。
-import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs'
+// 默认只读检查；显式 --activate 才初始化新 profile 的本地设置。
+import { readFileSync, existsSync, readdirSync, writeFileSync, lstatSync, linkSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -32,8 +32,14 @@ const PROFILE = opt('profile', 'po06beta')
 const EXPECT_VERSION = opt('expect-version', null)
 const JSON_OUT = opt('json', null)
 const DSH_CMD = opt('dsh', process.env.DSH_PO06_DSH || 'dsh')
+const ACTIVATE = argv.includes('--activate')
 const PKG_NAME = '@dsh-external/dsh-wish-specializer'
 const OLD_PKG = '@dsh-external/dsh-prompt-optimizer'
+
+if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(PROFILE)) {
+  console.error('无效的 DSH profile 名称。')
+  process.exit(1)
+}
 
 const L = []
 const problems = []
@@ -43,6 +49,11 @@ const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 
 const profileDir = join(DSH_HOME, 'profiles', PROFILE)
 const installed = join(profileDir, 'node_modules', PKG_NAME)
+let oldDependency = false
+let oldLayer = false
+let declaredBundle = false
+let installedLibMismatch = false
+let activation = null
 
 say('# 装好了吗 · profile `' + PROFILE + '`')
 say('')
@@ -64,6 +75,8 @@ if (!existsSync(profileDir)) {
     try {
       const p = JSON.parse(readFileSync(pkgJson, 'utf8'))
       listed = Boolean((p.dependencies || {})[PKG_NAME])
+      declaredBundle = listed && p.dsh?.profile?.bundles?.includes(PKG_NAME) === true
+      oldDependency = Boolean(p.dependencies?.[OLD_PKG]) || p.dsh?.profile?.bundles?.includes(OLD_PKG) === true
     } catch { /* 坏 JSON 下面按未列出处理 */ }
   }
   say('- ' + (listed ? '✅' : '⚠') + ' profile 的 dependencies ' + (listed ? '里有' : '里**没有**') + ' `' + PKG_NAME + '`')
@@ -116,6 +129,7 @@ if (!existsSync(installed)) {
     say('- lib 模块：**' + same.length + ' 个与仓库逐字节相同**'
       + (diff.length ? '，**' + diff.length + ' 个不同**：' + diff.join(', ') : '，无差异'))
     if (diff.length > 0) {
+      installedLibMismatch = true
       warnings.push('有 ' + diff.length + ' 个 lib 文件与仓库当前内容不同（'
         + diff.join(', ') + '）——可能是"装了旧件"（EV-0079/0083 的缓存坑），也可能是仓库在打包之后又改过代码。'
         + '**装旧件时不会有任何报错**，只是行为像没装。')
@@ -165,7 +179,7 @@ if (dump !== null) {
   const hasLayer = dump.includes(PKG_NAME)
   say('- ' + (hasLayer ? '✅' : '❌') + ' 组合出的装配树里' + (hasLayer ? '有' : '**没有**') + ' `' + PKG_NAME + '` 这一层')
   if (!hasLayer) problems.push('装配树里没有该包 ⇒ 装上也不会生效（EV-0066 同款）')
-  const oldLayer = dump.includes(OLD_PKG)
+  oldLayer = dump.includes(OLD_PKG)
   say('- ' + (oldLayer ? '⚠' : '✅') + ' 同一 profile 里' + (oldLayer ? '**也有**旧插件' : '没有旧插件')
     + (oldLayer ? ' ⇒ 0.6 会以 `DOUBLE_INTERCEPT` **拒绝启用**（刻意的）' : '（不会撞双重拦截）'))
   if (oldLayer) warnings.push('旧插件在同一个 profile 里 ⇒ 0.6 会被 DOUBLE_INTERCEPT 拒绝启用；要试 0.6 请用干净 profile')
@@ -175,7 +189,6 @@ if (dump !== null) {
 say('')
 say('## 四、启用配置会生效吗')
 say('')
-const primary = join(DSH_HOME, 'po06.json')
 const legacy = join(DSH_HOME, 'prompt-optimizer.json')
 // 这一节**必须**用装出来的那份解析器（不复述规则）；包不在就跳过并说明，
 // **不要**把它变成"用装出来的解析器读配置失败：Cannot find module …"——
@@ -184,14 +197,52 @@ if (!pkgPresent) {
   say('- ⏭ 跳过：包还没装上（这一节要用**装出来的那份解析器**读配置，不复述规则）')
 } else try {
   const gate = await import(pathToFileURL(join(instLib, 'assembly-gate.js')).href)
-  const read = (p) => { try { return existsSync(p) ? readFileSync(p, 'utf8') : null } catch { return null } }
+  const read = gate.readEnableConfig || ((p) => { try { return readFileSync(p, 'utf8') } catch (error) { return error.code === 'ENOENT' ? null : '' } })
+  const configPath = () => gate.resolveEnableConfigPath({home:DSH_HOME,profileDir,env:process.env})
+  if (ACTIVATE && problems.length === 0) {
+    const entryCount = (dump?.match(/^\s*- id:\s*['"]?dsh-wish-specializer['"]?\s*$/gm) || []).length
+    if (entryCount !== 1 || !declaredBundle) {
+      problems.push('当前 profile 未确认装配恰好一份 Wish Specializer，未创建启用配置。')
+    } else if (installedLibMismatch) {
+      problems.push('已安装模块与当前安装脚本所在版本不同，未创建启用配置。')
+    } else if (oldLayer || oldDependency || existsSync(join(profileDir, 'node_modules', OLD_PKG))) {
+      problems.push('旧插件仍在当前 profile 中，保留原配置。')
+    } else if (typeof gate.profileEnableConfigPath !== 'function' || typeof gate.enableConfigExists !== 'function') {
+      problems.push('当前安装包不支持 profile 独立激活，请更新安装包。')
+    } else if (lstatSync(profileDir).isSymbolicLink()) {
+      problems.push('profile 目录是链接，未创建启用配置。')
+    } else {
+      const selected = configPath()
+      const existing = process.env.DSH_PO06_CONFIG || (gate.enableConfigExists(selected) ? selected :
+        gate.enableConfigExists(legacy) ? legacy : null)
+      if (existing) {
+        activation = {status:'preserved',path:existing}
+      } else {
+        const local = gate.profileEnableConfigPath(profileDir)
+        const temp = local + '.tmp-' + randomUUID()
+        const config = {settingsVersion:1,enabled:true,rollout:{mode:'all'},tier:'standard',advisor:true,readTools:false,bash:false}
+        try {
+          writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', {encoding:'utf8',flag:'wx'})
+          linkSync(temp, local)
+          activation = {status:'activated',path:local}
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error
+          activation = {status:'preserved',path:local}
+        } finally {
+          rmSync(temp, {force:true})
+        }
+      }
+      say(activation.status === 'activated' ? '- ✅ 已启用当前 profile 的标准档：`' + activation.path + '`' : '- 保留已有配置：`' + activation.path + '`')
+    }
+  }
+  const primary = configPath()
   const picked = gate.pickEnableIntent(read(primary), read(legacy))
   say('- 0.6 的配置：`' + primary + '` ' + (existsSync(primary) ? '（存在）' : '（**不存在** ⇒ 不启用）'))
   say('- 解析结果：`ours=' + picked.ours + ', enabled=' + picked.settings.enabled
     + ', rollout=' + picked.rollout.mode + '`' + (picked.reason ? '（' + picked.reason + '）' : ''))
   if (!picked.settings.enabled) {
     warnings.push('0.6 **当前未启用**：' + (picked.reason || '配置说 enabled=false')
-      + '。写 `' + primary + '` 为 {"settingsVersion":1,"enabled":true,"rollout":{"mode":"all"}} 即可开启。')
+      + '。新 profile 可用 `--activate` 创建独立配置（含 settingsVersion 标记）。已有配置由用户保留或调整。')
   }
   if (existsSync(legacy)) {
     const oldParsed = gate.parseEnableIntent(read(legacy))
@@ -199,7 +250,8 @@ if (!pkgPresent) {
       + oldParsed.reason + '）⇒ 不会误启用，也不该被写'))
   }
 } catch (e) {
-  warnings.push('用装出来的解析器读配置失败：' + String(e.message || e).slice(0, 140))
+  const result = ACTIVATE ? problems : warnings
+  result.push('用装出来的解析器读配置失败：' + String(e.message || e).slice(0, 140))
 }
 
 // ── ⑤ 结论与下一步 ───────────────────────────────────────────────────
@@ -227,7 +279,7 @@ if (problems.length === 0) {
     say('装法（把 `<tgz>` 换成你下载到的那个 `dsh-external-dsh-wish-specializer-<版本>.tgz` 的路径）：')
     say('```powershell')
     say('dsh plugin --profile ' + PROFILE + ' add <tgz>')
-    say('node ' + join(REPO, 'scripts', 'check-install.mjs') + ' --profile ' + PROFILE + ' --expect-version <版本>')
+    say('node ' + join(REPO, 'scripts', 'check-install.mjs') + ' --profile ' + PROFILE + ' --activate --expect-version <版本>')
     say('```')
     say('细节见 `po06/README.md` 的「30 秒：装上、启用、关掉」。')
   }
@@ -242,7 +294,7 @@ if (warnings.length > 0) {
 process.stdout.write(L.join('\n') + '\n')
 if (JSON_OUT) {
   writeFileSync(JSON_OUT, JSON.stringify({
-    home: DSH_HOME, profile: PROFILE, installed, problems, warnings,
+    home: DSH_HOME, profile: PROFILE, installed, problems, warnings, activation,
     ok: problems.length === 0,
   }, null, 2) + '\n', 'utf8')
 }

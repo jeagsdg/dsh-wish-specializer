@@ -109,7 +109,7 @@ test('native English contribution uses no translation call or stronger route', a
  const out = await invoke({ mode: 'improve_result', question: 'Improve this result', currentResult: 'Actual result' }, exec)
  assert.equal(out.ok, true); assert.equal(translations, 0); assert.equal(input.provider, 'deepseek-official')
  assert.match(input.system, /Improving an already acceptable result/); assert.doesNotMatch(input.system, /你是/)
- assert.match(contributionSystem('develop_approach', true), /Before a key approach is locked/)
+ assert.match(contributionSystem('develop_approach', true), /Before committing to an approach/)
 })
 
 test('optimizer has one compact contract, preserves tier purposes and never forces item quotas', () => {

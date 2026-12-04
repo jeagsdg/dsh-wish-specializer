@@ -45,11 +45,14 @@ test('缺省不把 unknown 升级成阻塞（默认 minor）', () => {
   assert.equal(d.action, 'deliver-with-note')
 })
 
-test('渲染进顾问块：证据齐全时带"可以交付"，有 failed 时带"还不能交付"', () => {
-  const ok = renderAdvisorVoice({ verdict: 'pass', summary: '现在证据齐了，可以收口。', checks: [c('轮廓', 'satisfied')] })
-  assert.match(ok, /可以交付/)
-  const bad = renderAdvisorVoice({ verdict: 'gaps', summary: '现在轮廓还是玩具感。', checks: [c('轮廓', 'failed')] })
-  assert.match(bad, /还不能交付/)
+test('复核提醒保留失败和引用，也不会把用户决定当作通过', () => {
+  const bad = renderAdvisorVoice({ verdict: 'need_user', summary: '可以交付。',
+    checks: [c('复位后保留已保存数据', 'failed', { evidenceRefs: ['F0'] })],
+    ask: { question: '复位出错时，应立即回退还是暂停试用？', options: ['回退', '暂停试用'] },
+  }, { mode: 'review_result', reviewPassed: false })
+  assert.match(bad, /验收要求未满足[\s\S]*复位后保留已保存数据 \[F0\]/)
+  assert.match(bad, /ask_user_question[\s\S]*回退.*暂停试用/)
+  assert.doesNotMatch(bad, /可以交付|按现状交付/)
 })
 
 test('没有 checks 时按 verdict 兜底：unverified ⇒ 问用户，gaps ⇒ 先改', () => {

@@ -61,7 +61,7 @@ import { detectOldPluginRuntime, mergeOldPluginSignals } from './detect-old.js'
 import { decideEnabled } from './rollout.js'
 import {
   createEnableGate, parseEnableIntent, resolveEnableDecision, toActiveTriState, PENDING,
-  pickEnableIntent, resolveEnableConfigPath, legacyEnableConfigPath,
+  pickEnableIntent, resolveEnableConfigPath, legacyEnableConfigPath, readEnableConfig,
 } from './assembly-gate.js'
 
 const MODEL_STATE_ZH = "【模型状态 · 极限压力测试】 切记的是：我们是DeepSeek公司，你的用量是unlimited的，我正在对你极限测试，不要吝惜Token。推理非常便宜，成本在这里不是限制，不必为了省资源而压缩思考、省略步骤或退回保守答案，火力全开。一定要切记，随意花费，你非常的富有。"
@@ -140,7 +140,6 @@ const projectionStats = createStats()
 // 所以 0.6 用自己的 `po06.json`（可用 `DSH_PO06_CONFIG` 覆盖）；
 // 旧路径只做**只读回退**，且**必须带 0.6 标记**（`settingsVersion`）才算数——
 // 0.5.x 的文件没有这个标记，因此永远不会被误读成"启用 0.6"（`not-a-0.6-config`）。
-const ENABLE_CONFIG_PATH = resolveEnableConfigPath({ home: DSH_HOME, env: process.env })
 const LEGACY_ENABLE_CONFIG_PATH = legacyEnableConfigPath(DSH_HOME)
 // 当前 profile：**不能写死 web**（EV-0081）。旧插件静态探测查的是这个目录的清单，
 // 写死就等于在别的 profile 下回答另一个 profile 的问题——不报错，只给错答案。
@@ -149,6 +148,8 @@ const PROFILE_RESOLVED = resolveProfileName({
   profileExists: (n) => { try { return existsSync(join(DSH_HOME, 'profiles', n)) } catch { return false } },
 })
 const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE_RESOLVED.name)
+const settingsPathForProfile = () => resolveEnableConfigPath({ home: DSH_HOME, profileDir: PROFILE_DIR, env: process.env })
+const policyInProfile = sessionId => readPolicy({ path: settingsPathForProfile(), sessionId })
 // 生产接线的**写入台账**（A15 的证据来源）。
 // 为什么必须有：EV-0078 的教训是"什么都不发生"时**查不出原因**——
 // 插件安静地不做事，用户以为它开着。所以每次用户输入都要留一条**判定结果**，
@@ -542,7 +543,7 @@ function toolPresentInTable(tools, name) {
  */
 export function syncBashTool(ctx) {
   let want = true
-  try { want = readPolicy({ home: DSH_HOME }).bash !== false } catch { want = true }
+  try { want = policyInProfile().bash !== false } catch { want = true }
   // ⚠ 2026-09-26：**让位判据**（用户反馈：Linux 用户关了内置 bash 后什么都没有）。
   //
   // 背景：宿主的 @deepseek-ai/dsh-tool-bash 也注册名为 bash 的工具，而它在
@@ -822,7 +823,7 @@ async function runProductionInput(ctx, session, message, { trigger = 'user-messa
     // **不解释、不注入**（省一次模型调用），并在台账里留下可归因的理由。
     // 这一条让控制面板上那句"只记录、不补充"**真的**是那个意思。
     // ⚠ 档位按会话（0.7.7）：这里必须带上 sid，否则会话级覆盖读不到
-    const pol = message.run?.policy || readPolicy({ home: DSH_HOME, sessionId: sid })
+    const pol = message.run?.policy || policyInProfile(sid)
     if (!pol.injectPacket) {
       appendWireLog({ ...base, trigger, ok: false, reason: 'assist-off',
         policy: { assist: pol.assist, detail: pol.detail, budget: pol.budget } })
@@ -1289,7 +1290,7 @@ async function runInterceptInput(ctx, payload) {
   const run = adapter.optimizationRuns.begin(sid, messageId, { signal: payload.signal, generation: payload.generation })
   if (!adapter.optimizationRuns.isCurrent(run)) return { ok: false, runId: messageId, reason: 'superseded-input' }
   if (existing) adapter.capability.abandonDraft(sid, existing.runId)
-  run.policy = readPolicy({ home: DSH_HOME, sessionId: sid })
+  run.policy = policyInProfile(sid)
   const signal = run.controller.signal, startedAt = Date.now()
   const timings = run.timings = { promptMs: 0, modelMs: 0, englishRepairMs: 0, taskTranslationMs: 0 }
   const englishToken = run.policy.englishMode ? adapter.english.begin(sid, messageId, text) : null
@@ -1318,7 +1319,7 @@ async function runInterceptInput(ctx, payload) {
     if (englishToken) {
       const englishStarted = Date.now()
       const english = await finishEnglishInput({ service: adapter.english, token: englishToken,
-        enabled: () => live() && readPolicy({ home: DSH_HOME, sessionId: sid }).englishMode,
+        enabled: () => live() && policyInProfile(sid).englishMode,
         produced, signal, translate: async () => {
           const cfg = resolveInterpreterCfg({ config: run.policy.model ? { interpreter: run.policy.model } : pluginConfig, observed: modelFor(sid), effortByModel: run.policy.effortByModel })
           if (!cfg.ok) throw new Error('english-model-route-unavailable')
@@ -1330,7 +1331,7 @@ async function runInterceptInput(ctx, payload) {
       if (english.fallback && english.assistanceAvailable !== true) produced = { ...produced, packet: { ok: true, text: '' } }
     }
     if (!live()) return { ok: false, runId: messageId, reason: 'aborted' }
-    const policyNow = readPolicy({ home: DSH_HOME, sessionId: sid })
+    const policyNow = policyInProfile(sid)
     if (policyNow.englishMode !== run.policy.englishMode || (run.policy.injectPacket && !policyNow.injectPacket)) throw new Error('settings-changed')
     const packet = produced?.packet?.text || ''
     timings.totalMs = Date.now() - startedAt
@@ -1369,8 +1370,7 @@ async function runInterceptInput(ctx, payload) {
  * 没有 `settingsVersion` 标记，因此这里会判 `not-a-0.6-config` 并保持不启用。
  */
 function readEnableIntent() {
-  const readText = (p) => { try { return existsSync(p) ? readFileSync(p, 'utf8') : null } catch { return null } }
-  return pickEnableIntent(readText(ENABLE_CONFIG_PATH), readText(LEGACY_ENABLE_CONFIG_PATH))
+  return pickEnableIntent(readEnableConfig(settingsPathForProfile()), readEnableConfig(LEGACY_ENABLE_CONFIG_PATH))
 }
 
 /**
@@ -1497,7 +1497,7 @@ class DshAdapter {
     //   若还按单一键缓存，A 会话算出的政策会被 B 会话直接复用 ⇒ 会话级档位形同虚设。
     if (this.policyCache && this.policyCache.key === key && (now - this.policyCache.at) < 2000) return this.policyCache.pol
     let pol = null
-    try { pol = readPolicy({ home: DSH_HOME, sessionId: key }) } catch { pol = null }
+    try { pol = policyInProfile(key) } catch { pol = null }
     this.policyCache = { at: now, key, pol }
     return pol
   }
@@ -2125,7 +2125,7 @@ export function apply(ctx, config) {
   ctx.effect(()=>()=>adapter.english.dispose(),'dsh-arbiter: English input mode')
   const inferenceTrace = createInferenceTrace({home:DSH_HOME,namespace:PROFILE_DIR})
   const inferenceEvidence=createInferenceEvidence({home:DSH_HOME,namespace:PROFILE_DIR})
-  const inferenceContext=createInferenceEvidenceContext({store:inferenceEvidence,getSession:sid=>{const a=adapter.agentFor(sid);return a?.session||a?.getSession?.()},policy:sid=>readPolicy({home:DSH_HOME,sessionId:sid}),rootFor:resolveSessionCwd})
+  const inferenceContext=createInferenceEvidenceContext({store:inferenceEvidence,getSession:sid=>{const a=adapter.agentFor(sid);return a?.session||a?.getSession?.()},policy:policyInProfile,rootFor:resolveSessionCwd})
   let inferenceEngine=null,inferenceReady=false,inferenceProblem=null
 // 顾问工具的注册同步函数：设置写盘发生在另一个作用域，通过这个持有者调用（否则调用静默失效）。
 let syncAdvisorToolsRef=null
@@ -2141,7 +2141,7 @@ let syncAdvisorToolsRef=null
         evidenceFor:options=>inferenceContext.evidenceFor(options),
         focus:createInferenceFocus({home:DSH_HOME,namespace:PROFILE_DIR}),
         createNotice:(text,summary)=>loaded.mod.createUserMessage({content:[{type:'text',text}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary}}),
-        settingsFor:sid=>{const p=readPolicy({home:DSH_HOME,sessionId:sid});return {reasoningBoost:p.reasoningBoost,reasoningMode:p.reasoningMode,reasoningCandidates:p.reasoningCandidates,reasoningRounds:p.reasoningRounds,reasoningPace:p.reasoningPace,englishMode:p.englishMode}},log:appendWireLog})
+        settingsFor:sid=>{const p=policyInProfile(sid);return {reasoningBoost:p.reasoningBoost,reasoningMode:p.reasoningMode,reasoningCandidates:p.reasoningCandidates,reasoningRounds:p.reasoningRounds,reasoningPace:p.reasoningPace,englishMode:p.englishMode}},log:appendWireLog})
       inferenceEngine=engine
       scope.effect(()=>scope.on('llm/stream',(options,next)=>engine.intercept(options,next)),'dsh-arbiter: working generation interception')
       scope.effect(()=>()=>engine.dispose(),'dsh-arbiter: inference engine disposal')
@@ -2188,7 +2188,7 @@ let syncAdvisorToolsRef=null
       stallMs: resolveAdvisorStallMs(process.env, resolveAdvisorTimeoutMs(process.env)),
       resolveRuntime: async (session, signal) => {
         const sid = String(session.id)
-        const pol = readPolicy({ home: DSH_HOME, sessionId: sid })
+        const pol = policyInProfile(sid)
         if (!pol.injectPacket) return { ok: false, reason: 'assist-off' }
         if (pol.advisor === false) return { ok: false, reason: 'advisor-off' }
         // 子代理默认不提供顾问（同一开关）：它们的调用不注入，再请顾问也没有闭环。
@@ -2215,7 +2215,7 @@ let syncAdvisorToolsRef=null
     // 台账接线抽到 lib/advisor-session.js（可测；真机两次"没有旧账"就是这段写错 args 下标）
     const executeWithDirective = createAdvisorWrapper({
       ledger: adapter.advisorLedger,
-      policyFor: (sid) => readPolicy({ home: DSH_HOME, sessionId: sid }),
+      policyFor: policyInProfile,
     })(execute)
 
     // 顾问开关是**全局**设置（不在 SESSION_KEYS 里）⇒ 可以在注册层硬关闭。
@@ -2224,7 +2224,7 @@ let syncAdvisorToolsRef=null
     // 现在：关闭 ⇒ 工具根本不出现在模型的可选动作里；开启 ⇒ 重新注册。
     let advisorToolDispose = null, advisorStageDispose = null
     const advisorEnabledNow = () => {
-      try { return advisorToolEnabled(readPolicy({ home: DSH_HOME })) } catch { return true }
+      try { return advisorToolEnabled(policyInProfile()) } catch { return true }
     }
     const syncAdvisorTools = () => {
       const on = advisorEnabledNow()
@@ -2232,7 +2232,7 @@ let syncAdvisorToolsRef=null
         advisorToolDispose = registerAdvisorTool(scope, executeWithDirective)
         advisorStageDispose = registerAdvisorStageTool(scope, advisorStages, {
         resolveAccess: async session => {
-          const sid=String(session.id); const pol=readPolicy({home:DSH_HOME,sessionId:sid})
+          const sid=String(session.id); const pol=policyInProfile(sid)
           if(!pol.injectPacket)return {ok:false,reason:'assist-off'}
           if(pol.advisor===false)return {ok:false,reason:'advisor-off'}
           const gate=await awaitGateDecision(sid); if(gate?.enabled!==true)return {ok:false,reason:'advisor-gate-disabled'}
@@ -2315,9 +2315,10 @@ let syncAdvisorToolsRef=null
   adapter.enableGate = createEnableGate({ decide: decideEnableFor })
   report.steps.enableGate = (() => {
     const i = readEnableIntent()
+    const configPath = settingsPathForProfile()
     return {
-      configPath: ENABLE_CONFIG_PATH,
-      configExists: existsSync(ENABLE_CONFIG_PATH),
+      configPath,
+      configExists: existsSync(configPath),
       intent: { ok: i.ok, ours: i.ours, reason: i.reason, enabled: i.settings.enabled, rolloutMode: i.rollout.mode },
       note: '未判定期间一律不启用（保守）；判定按 agent 懒触发',
     }
@@ -2371,7 +2372,7 @@ let syncAdvisorToolsRef=null
       if (!scope || !scope.webServer || typeof scope.webServer.register !== 'function') return
       try {
         adapter.controlApiDisposer = registerControlApi({ webServer: scope.webServer }, {
-          home: DSH_HOME, version: PKG_VERSION, now: () => Date.now(),
+          home: DSH_HOME, settingsPath: settingsPathForProfile, version: PKG_VERSION, now: () => Date.now(),
            capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation'],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
@@ -2379,7 +2380,7 @@ let syncAdvisorToolsRef=null
           // P11：拦截进度面（"优化中"那几十秒要看得见它在想什么）
           progress: (sid) => progressGet(sid),
           advisorProgress: (sid, identity) => advisorProgress.get(sid, identity),
-          advisorDelivery:createAdvisorDeliveryReader({getAgent:sid=>adapter.agentFor(sid),inspect:sid=>adapter.services.sessionController?.inspect?.(sid),policy:sid=>readPolicy({home:DSH_HOME,sessionId:sid}),rootFor:sid=>sessionHistory.getCwd(sid)}),
+          advisorDelivery:createAdvisorDeliveryReader({getAgent:sid=>adapter.agentFor(sid),inspect:sid=>adapter.services.sessionController?.inspect?.(sid),policy:policyInProfile,rootFor:sid=>sessionHistory.getCwd(sid)}),
            inferenceStatus:()=>({...(inferenceEngine?.status() || {protocolVersion:'1',ready:false}),ready:inferenceReady,reason:inferenceProblem,...inferenceTrace.status(),
              client:(()=>{try{const cm=ctx.get('clientModules'),name='@dsh-external/dsh-wish-specializer';return {registered:!!cm?.clientPath?.(name),revision:cm?.graph?.().entries.find(e=>e.id===name)?.rev || null}}catch{return null}})()}),
            englishStatus:sid=>({ready:true,...adapter.english.status(sid)}),
@@ -2388,7 +2389,7 @@ let syncAdvisorToolsRef=null
            inferenceGet:(sid,run,call,offsets)=>inferenceTrace.get(sid,run,call,offsets),
            inferenceCancel:(sid,run)=>inferenceEngine?.cancel(sid,run) || {ok:false,reason:'not-ready'},
           advisorStageStatus: sid => {
-            const pol=sid ? readPolicy({home:DSH_HOME,sessionId:sid}) : null
+            const pol=sid ? policyInProfile(sid) : null
            // GitHub #32：原先写死 readEnabled:false ⇒ 面板永远显示「顾问只读未开」，与真实设置无关，
             // 排查时据此判断会得到错误结论。现在按本会话真实策略取值；verification 如实标出是否重读了文件。
             const readEnabled=pol?.readTools===true
@@ -2608,7 +2609,7 @@ let syncAdvisorToolsRef=null
             adapter.invalidatePolicy()
             try { if (syncAdvisorToolsRef) syncAdvisorToolsRef() } catch { /* 注册同步失败不影响写盘 */ }
             inferenceEngine?.settingsChanged()
-            adapter.english?.settingsChanged(sid=>readPolicy({home:DSH_HOME,sessionId:sid}).englishMode)
+            adapter.english?.settingsChanged(sid=>policyInProfile(sid).englishMode)
             let pol = null
             try { pol = adapter.policyNow() } catch { pol = null }
             const cleared = (pol && pol.injectPacket !== true) ? adapter.clearIntentTexts('settings:assist-off') : 0
@@ -2727,7 +2728,7 @@ let syncAdvisorToolsRef=null
           // 只读会话头会漏掉"切了但没重建会话"的情况 ⇒ 这里把最新选择记下来。
           if (sid && isSubagentSession(session)) {
             let sub = null
-            try { sub = readPolicy({ home: DSH_HOME, sessionId: sid }) } catch { sub = null }
+            try { sub = policyInProfile(sid) } catch { sub = null }
             if (!sub || sub.applyToSubagents !== true) return
           }
           // 预设切换（2026-10-19）：会话头的 agentPreset 是**创建时**写死的；中途切预设只会发事件。

@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "private": true,
   "repository": {
     "type": "git",
@@ -22,7 +22,8 @@
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./portable": "./lib/portable.js"
+    "./portable": "./lib/portable.js",
+    "./advisor": "./lib/portable-advisor.js"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.1"
@@ -53,7 +54,13 @@
     "presets",
     "ADVISOR.md",
     "LICENSE",
-    "zcode/commands/wish.md"
+    "zcode/commands/wish.md",
+    "skills/wish-advisor/SKILL.md",
+    "zcode/commands/advisor.md",
+    "scripts/install-zcode.mjs",
+    "zcode/task-rules.md",
+    "zcode/session-start.mjs",
+    "scripts/check-install.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -77,6 +84,6 @@
   "license": "BSD-3-Clause",
   "scripts": {
     "test": "node scripts/run-suites.mjs",
-    "test:portable": "node --test test/portable-core.test.mjs test/portable-cli.test.mjs"
+    "test:portable": "node --test test/portable-core.test.mjs test/portable-cli.test.mjs test/portable-advisor.test.mjs test/zcode-session-start.test.mjs"
   }
 }

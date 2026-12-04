@@ -7,7 +7,11 @@
 //   ③ 拿不到作用域时不得当作"旧插件不在装"（ADR-0033）。
 import {
   createEnableGate, parseEnableIntent, resolveEnableDecision, toActiveTriState, PENDING,
+  pickEnableIntent, readEnableConfig, resolveEnableConfigPath,
 } from '../lib/assembly-gate.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 let pass = 0
 const failures = []
@@ -18,6 +22,27 @@ async function t(name, fn) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+await t('profile 局部启用只在共享配置缺失时使用；无法读取不回落到任何已启用配置', () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-profile-gate-'))
+  try {
+    const profileDir = join(home, 'profiles', 'trial')
+    mkdirSync(profileDir, {recursive:true})
+    const local = join(profileDir, 'po06.json'), shared = join(home, 'po06.json')
+    const enabled = JSON.stringify({settingsVersion:1,enabled:true,rollout:{mode:'all'}})
+    const pathFor = (env={}) => resolveEnableConfigPath({home,profileDir,env})
+    writeFileSync(local, enabled)
+    eq(pathFor(),local)
+    eq(pickEnableIntent(readEnableConfig(pathFor()),null).settings.enabled,true)
+    const override = join(home, 'explicit.json')
+    eq(pathFor({DSH_PO06_CONFIG:override}),override)
+    mkdirSync(shared)
+    eq(pathFor(),shared)
+    const picked = pickEnableIntent(readEnableConfig(pathFor()),enabled)
+    eq(picked.settings.enabled,false)
+    eq(picked.reason,'config-unparsable')
+  } finally { rmSync(home,{recursive:true,force:true}) }
+})
 
 // ── 1. 缓存语义 ─────────────────────────────────────────────────────
 await t('未判定时读到的必须是 PENDING（=不启用）', async () => {

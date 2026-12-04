@@ -33,7 +33,7 @@ export function createAdvisorFeedback({stages,coverage}) {
   const rows=coverage?.history?.({sessionId:String(session.id),requestId}) || []
   const latest=rows.at(-1)
   if(!latest)return ''
-  const current=coverage.feedback?.({sessionId:String(session.id),root:session.header?.cwd||context.root,readEnabled:policy.readTools===true,revisionMarker:revisionMarker(events)})
+  const current=coverage.feedback?.({sessionId:String(session.id),requestIds:[requestId],root:session.header?.cwd||context.root,readEnabled:policy.readTools===true,revisionMarker:revisionMarker(events)})
   const issues=(current?.openIssues||[]).filter(x=>x.requestId===requestId)
   const source=issues.length?issues:(latest.report?.checks||[]).filter(c=>c.status!=='satisfied')
   const ordered=source.slice().sort((a,b)=>(a.status==='failed'?0:1)-(b.status==='failed'?0:1))

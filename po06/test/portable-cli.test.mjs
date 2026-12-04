@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,10 +11,77 @@ function run(args, input = '') {
   return spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', timeout: 10000 })
 }
 
+test('advisor CLI provides a readable review and never infers support from a missing source', () => {
+  const request = { entry: 'verify', language: 'en', wish: 'Check the date.', currentResult: 'Start date: 12 May.',
+    checks: [{ id: 'date', text: 'Draft gives the date.' }] }
+  const prepared = run(['advisor-prepare'], JSON.stringify(request))
+  assert.equal(prepared.status, 0, prepared.stderr)
+  assert.equal(JSON.parse(prepared.stdout).messages.length, 2)
+  const response = { checks: [{ id: 'date', assessment: 'supports', reason: 'The draft states the date.',
+    evidence: [{ id: 'current-result', quote: '12 May' }] }] }
+  const args = JSON.stringify({ ...request, response })
+  const report = run(['advisor-finalize'], args)
+  assert.equal(report.status, 0, report.stderr)
+  const value = JSON.parse(report.stdout)
+  assert.equal(value.checks[0].status, 'supported')
+  assert.equal(run(['advisor-finalize', '--text'], args).stdout, value.text)
+  response.checks[0].evidence[0].quote = '12 June'
+  const rejected = run(['advisor-finalize'], JSON.stringify({ ...request, response }))
+  assert.equal(JSON.parse(rejected.stdout).checks[0].status, 'unknown')
+})
+
+test('ZCode setup is repeatable and preserves locally edited text in a backup', () => {
+  const dest = mkdtempSync(join(tmpdir(), 'wish-zcode-'))
+  const installer = fileURLToPath(new URL('../scripts/install-zcode.mjs', import.meta.url))
+  const install = (...args) => spawnSync(process.execPath, [installer, '--dest', dest, ...args], { encoding: 'utf8' })
+  try {
+    assert.equal(install('--check').status, 1)
+    assert.equal(existsSync(join(dest, 'skills')), false)
+    const installed = JSON.parse(install().stdout)
+    assert.equal(installed.installed.length, 7)
+    assert.equal(installed.activeRoute, 'session-start')
+    assert.equal(install('--check').status, 0)
+    assert.equal(JSON.parse(install().stdout).current, true)
+    writeFileSync(join(dest, 'commands', 'advisor.md'), 'personal note')
+    const updated = JSON.parse(install().stdout)
+    assert.deepEqual(updated.installed, ['commands/advisor.md'])
+    assert.equal(readFileSync(join(updated.backup, 'commands', 'advisor.md'), 'utf8'), 'personal note')
+    assert.equal(install('--check').status, 0)
+    const instructions = join(dest, 'AGENTS.md')
+    const personal = '\ufeff# User rules\r\n\r\nKeep my format.  '
+    const previous = '\ufeff<!-- wish-specializer:begin -->\r\nOld route.\r\n<!-- wish-specializer:end -->\r\n\r\n' + personal.slice(1)
+    writeFileSync(instructions, previous)
+    const enabled = JSON.parse(install().stdout)
+    assert.equal(readFileSync(join(enabled.backup, 'AGENTS.md'), 'utf8'), previous)
+    assert.equal(readFileSync(instructions, 'utf8'), personal)
+    assert.equal(install().status, 0)
+    assert.equal(install('--auto', 'off').status, 0)
+    assert.equal(readFileSync(instructions, 'utf8'), personal)
+    assert.equal(install('--auto', 'off', '--check').status, 0)
+    writeFileSync(instructions, personal + '\r\n<!-- wish-specializer:begin -->')
+    assert.equal(install().status, 2)
+    assert.equal(readFileSync(instructions, 'utf8'), personal + '\r\n<!-- wish-specializer:begin -->')
+  } finally {
+    rmSync(dest, { recursive: true, force: true })
+  }
+})
+
 test('prepare reads JSON from UTF-8 stdin and emits machine-readable messages', () => {
   const result = run(['prepare'], JSON.stringify({ wish: 'Compare exports', language: 'en' }))
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout).messages.map(m => m.role), ['system', 'user'])
+})
+
+test('task-rules exports both complete skill bodies for hosts with persistent task instructions', () => {
+  const result = run(['task-rules'])
+  assert.equal(result.status, 0, result.stderr)
+  for (const name of ['wish-specializer', 'wish-advisor']) {
+    const file = new URL('../skills/' + name + '/SKILL.md', import.meta.url)
+    const body = readFileSync(file, 'utf8').split(/\r?\n---\r?\n/)[1].trim()
+    assert.ok(result.stdout.includes(body))
+    assert.equal(result.stdout.split(body).length, 2)
+  }
+  assert.equal(run(['task-rules', '--input', 'unrelated.json']).status, 2)
 })
 
 test('finalize reads a file with spaces and a UTF-8 BOM, retaining whitespace in the wish', () => {

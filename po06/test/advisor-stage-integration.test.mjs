@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createAdvisorStages} from '../lib/advisor-stages.js'
 import {registerAdvisorStageTool} from '../lib/advisor-stage-tool.js'
-import {createAdvisor} from '../lib/advisor.js'
+import {createAdvisor,registerAdvisorTool} from '../lib/advisor.js'
 import {reviewOutcome} from '../lib/advisor-outcome.js'
 import {toolRead,runReadOnlyToolLoop} from '../lib/read-tools.js'
 
@@ -17,6 +17,12 @@ const fixture=()=>{
  const exec={agent:{id:'a',session}};let def
  registerAdvisorStageTool({tools:{register:d=>{def=d;return ()=>{}}}},stages,{resolveAccess:async()=>({ok:true,readTools:true})})
  return {root,stages,session,exec,tool:args=>def.execute(args,exec),cleanup:()=>rmSync(root,{recursive:true,force:true})}
+}
+const runRegistered = async (invoke, args, exec) => {
+ let definition
+ registerAdvisorTool({tools:{register:d=>{definition=d}}},invoke)
+ const result=await definition.execute(args,exec)
+ return JSON.parse(definition.output.render(args,result)[0].text)
 }
 test('stage tool binds original request and refuses advance until actual advisor IDs all satisfy',async()=>{
  const x=fixture();try{
@@ -45,10 +51,57 @@ test('unmatched review IDs cannot overwrite declared checkpoints',async()=>{
   const task=await x.tool({action:'start_task',title:'document task'})
   const d=await x.tool({action:'define_stage',scope:'custom',focus:'document facts',criteria:['facts supported']})
   const invoke=createAdvisor({stages:x.stages,resolveRuntime:async()=>({ok:true,cwd:x.root,readTools:true,cfg:{provider:'p',model:'m'},llm:{}}),runLoop:async()=>({text:JSON.stringify({verdict:'pass',summary:'result',findings:[],checks:[{checkId:'made-up',criterion:'facts',status:'satisfied',evidenceRefs:['F0']}],nextStep:'next',stopCondition:'stop'}),trace:[]})})
-  const out=await invoke({mode:'review_result',taskId:task.taskId,stageId:d.stage.id,question:'verify',files:[{path:'app.js',purpose:'source'}]},x.exec)
+  const out=await runRegistered(invoke,{mode:'review_result',taskId:task.taskId,stageId:d.stage.id,question:'verify',files:[{path:'app.js',purpose:'source'}]},x.exec)
   assert.equal(out.reviewPassed,false);assert.equal(out.stageRecording.reason,'stage-check-id-mismatch')
   assert.equal(out.report.verdict,'unverified')
+  assert.doesNotMatch(out.directive,/可以交付|证据齐全|delivery is allowed|evidence is sufficient/i)
   assert.equal((await x.tool({action:'advance',taskId:task.taskId,stageId:d.stage.id})).ok,false)
+ }finally{x.cleanup()}
+})
+
+test('a locally satisfied stage cannot pass review when its dependency changed during consultation',async()=>{
+ const x=fixture();try{
+  const task=await x.tool({action:'start_task',title:'two-stage result'})
+  const dependency=await x.tool({action:'define_stage',scope:'code',focus:'first component',criteria:['first component works'],subjectPaths:['app.js']})
+  writeFileSync(join(x.root,'second.js'),'return true')
+  const invoke=createAdvisor({stages:x.stages,resolveRuntime:async()=>({ok:true,cwd:x.root,readTools:true,cfg:{provider:'p',model:'m'},llm:{}}),runLoop:async opts=>{
+   const {stageContract}=JSON.parse(opts.messages[0].content[0].text)
+   if(stageContract.stageId!==dependency.stage.id)writeFileSync(join(x.root,'app.js'),'changed after dependency review')
+   return {text:JSON.stringify({verdict:'pass',summary:'Current component works.',findings:[],checks:stageContract.checks.map(c=>({...c,status:'satisfied',evidenceRefs:['F0']}))}),trace:[]}
+  }})
+  const args={entry:'verify',taskId:task.taskId,question:'check component'}
+  assert.equal((await invoke({...args,stageId:dependency.stage.id,files:[{path:'app.js',purpose:'first component'}]},x.exec)).reviewPassed,true)
+  const active=await x.tool({action:'define_stage',scope:'code',focus:'second component',criteria:['second component works'],subjectPaths:['second.js']})
+  const ref={taskId:task.taskId,stageId:active.stage.id}
+  const out=await runRegistered(invoke,{...args,...ref,files:[{path:'second.js',purpose:'second component'}]},x.exec)
+  assert.equal(out.stageState.stage.advanceAllowed,true,'the current stage itself still has valid evidence')
+  assert.equal(out.stageState.advanceAllowed,false)
+  assert.equal(out.reviewPassed,false)
+  assert.equal(out.report.verdict,'unverified')
+  assert.equal(out.nextActions[0].action,'review-dependency')
+  assert.equal((await x.tool({action:'advance',...ref})).reason,'dependency-stage-unresolved')
+ }finally{x.cleanup()}
+})
+
+test('an old stage result does not carry the active state of a new task',async()=>{
+ const x=fixture();try{
+  const original=x.session.snapshotEvents()[0]
+  const oldTask=await x.tool({action:'start_task',title:'first task'})
+  const oldStage=await x.tool({action:'define_stage',scope:'code',focus:'old target',criteria:['old checkpoint']})
+  let newTask
+  const invoke=createAdvisor({stages:x.stages,resolveRuntime:async()=>({ok:true,cwd:x.root,readTools:true,cfg:{provider:'p',model:'m'},llm:{}}),runLoop:async opts=>{
+   const {stageContract}=JSON.parse(opts.messages[0].content[0].text)
+   x.session.snapshotEvents=()=>[original,{...original,seq:2,data:{...original.data,content:[{type:'text',text:'Do a different task now.'}]}}]
+   newTask=await x.tool({action:'start_task',title:'second task'})
+   assert.equal((await x.tool({action:'define_stage',scope:'code',focus:'new target',criteria:['new checkpoint']})).ok,true)
+   return {text:JSON.stringify({verdict:'pass',summary:'Old target checked.',findings:[],checks:stageContract.checks.map(c=>({...c,status:'satisfied',evidenceRefs:['F0']}))}),trace:[]}
+  }})
+  const out=await runRegistered(invoke,{entry:'verify',taskId:oldTask.taskId,stageId:oldStage.stage.id,question:'check old target',files:[{path:'app.js',purpose:'old target source'}]},x.exec)
+  assert.equal(out.stageRecording.reason,'inactive-review-stage')
+  assert.equal(out.reviewPassed,false)
+  assert.notEqual(out.stageState?.taskId,newTask.taskId)
+  assert.doesNotMatch(JSON.stringify(out),/new checkpoint/)
+  assert.equal((await x.tool({action:'status'})).taskId,newTask.taskId)
  }finally{x.cleanup()}
 })
 test('stage commands enforce access gate without any model call; excluded scope material is not a gap',async()=>{

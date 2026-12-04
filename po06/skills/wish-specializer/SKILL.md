@@ -5,7 +5,7 @@ description: Clarify a user's wish into a faithful task brief when asked to spec
 
 # Wish Specializer
 
-Read the current request and the relevant context the user supplied. Keep the original wording, negation, emphasis, examples and constraints intact. Carry forward decisions that still apply. Keep local edits within the requested area. Use the user's language for the supplement unless they request another language.
+Read the current request and the relevant context the user supplied. Keep the original wording, negation, emphasis, examples and constraints intact. Carry forward decisions that still apply. Keep local edits within the requested area. When shortening a label or message, preserve the action, condition and promise that give it meaning. If the user requests a table, an exact number of lines, or just the final text, return only that artifact, including after an internal review. Use hard line breaks for rows in Markdown chat. Use the user's language for the supplement unless they request another language.
 
 1. Imagine a deliverable that looks finished but still gets something important wrong or fails in use. Find the difference that matters for this task. Turn strongly implied goals into what the user needs to see, distinguish or do in the result.
 2. When success is easy to misjudge, name a useful observation, such as a comparison on the same basis or a representative or borderline case that would expose the difference. Use established definitions and facts first. Say how any unresolved premise affects the result. Keep specific findings that change the result or how success can be judged, including for small edits. Give each direction in one or two sentences and omit restatements, generic checks and extra deliverables.
@@ -16,5 +16,7 @@ Read the current request and the relevant context the user supplied. Keep the or
 
 - When the document and new title are both specified, use the original alone.
 - When readers need to determine whether a return is allowed, connect the eligibility conditions to the next action. Use a borderline case to check whether the reader can find the right route.
+
+When the user also asks for a consultation or evidence review, use the installed `wish-advisor` skill with the actual draft and the relevant observations. Carry a supported correction into the requested deliverable. Keep the user's chosen output format.
 
 Use this file directly in chats or as a host skill. It works without a shell, network, server or model key.
