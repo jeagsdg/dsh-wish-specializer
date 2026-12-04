@@ -1,4 +1,6 @@
-# 许愿特化器 · Wish Specializer（包名 dsh-wish-specializer，**0.9.4**；最新发布 0.9.4）
+# 许愿特化器 · Wish Specializer（试用版 1.0.0-beta.1）
+
+试用版 1.0.0-beta.1 的非 DSH 入口见[跨 Agent 使用指南](PORTABLE.md)。下方保留上游发行和历史记录。
 
 当前选项包括档位、权限、英文模式、模型与思考档位、上下文、只读工具、顾问及双击回车。现行运行与提交规则见 [优化生产管线](../docs/OPTIMIZATION-PIPELINE.md)。下列旧版记录和跑分按当时版本解读；历史基调试验与时延测量不代表当前功能或性能，原始证据不改写。
 

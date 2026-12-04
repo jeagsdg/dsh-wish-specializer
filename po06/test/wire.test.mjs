@@ -13,6 +13,7 @@ import {
 } from '../lib/wire.js'
 import { safeSessionFile, statePath, createStateStore, inheritStateForFork } from '../lib/store.js'
 import { createState } from '../lib/schema.js'
+import { createCapability } from '../lib/capability.js'
 
 // ⚠ 必须在**第一次 import index.js 之前**设置：index.js 在模块加载时读 DSH_HOME。
 // 否则单测会往**真实 home** 里写台账与状态文件——测试污染用户环境是不可接受的。
@@ -242,6 +243,11 @@ async function wireHost({ sid, llm = fakeLlm(optimizerReply()), policy = {}, obs
   return { mod, ctx, session, llm, interpret, submit, context: () => ctx.context(session) }
 }
 
+function persistedTaskContext(sessionId) {
+  const namespace = process.env.DSH_PROFILE_DIR || process.env.DSH_PROFILE || 'default'
+  return createCapability({ home: TEST_HOME, namespace }).taskContext({ id: sessionId })
+}
+
 await ta('observer never starts or catches up optimization after user/message or a later model header', async () => {
   const h = await wireHost({ sid: 'wire-observer-only', observed: false })
   emit(h.ctx, h.session, userEvent(USER_TEXT, 'already-sent'))
@@ -357,6 +363,7 @@ await ta('client run id binds to the actual sent message without losing understa
   eq(after.optimizer, before.optimizer, 'binding preserves the settled optimizer output')
   eq(after.understanding, before.understanding, 'binding preserves the settled machine understanding')
   eq(task.understanding, before.understanding, 'the advisor receives the preserved understanding')
+  eq(persistedTaskContext(h.session.id), task, 'the committed identity and understanding survive restart')
   eq(h.context(), ready.body.packet, 'identity binding does not alter the accepted packet')
 
   emit(h.ctx, h.session, sent)
@@ -370,6 +377,29 @@ await ta('client run id binds to the actual sent message without losing understa
   eq(repeated.optimizer, before.optimizer)
   eq(repeated.understanding, before.understanding)
   eq(h.llm.calls.length, 1, 'identity binding cannot rerun the optimizer')
+})
+
+await ta('cancelling an optimized new-task draft preserves the previous sent task in memory and on disk', async () => {
+  const h = await wireHost({ sid: 'wire-cancel-draft-source' })
+  const source = await h.interpret('initial-run')
+  eq((await h.submit('initial-run', source.body.packet)).status, 200)
+  emit(h.ctx, h.session, { ...userEvent(USER_TEXT, 'initial-human'), seq: 241 })
+  await flushHostEvents()
+  const capability = h.mod.adapter.capability
+  const committed = capability.taskContext(h.session)
+  eq(committed.sourceRequestId, 'initial-human')
+  ok(committed.understanding, 'positive control: the previous sent task has saved understanding')
+  const cancelledText = 'A different unsent task must not replace the real source.'
+  const preview = await h.interpret('cancelled-draft', cancelledText)
+  eq(preview.status, 200)
+  eq(capability.status(h.session.id).current.inputId, 'cancelled-draft', 'the preview is ready for review')
+  const beforeCancel = { live: capability.taskContext(h.session), restored: persistedTaskContext(h.session.id) }
+  eq((await h.submit('cancelled-draft', '', 'cancel', cancelledText)).status, 200)
+  const afterCancel = { live: capability.taskContext(h.session), restored: persistedTaskContext(h.session.id) }
+  eq({ beforeCancel, afterCancel }, {
+    beforeCancel: { live: committed, restored: committed },
+    afterCancel: { live: committed, restored: committed },
+  }, 'only a host human-message event can replace the sent task sources')
 })
 
 await ta('unmatched API or slash human input cannot claim a prepared packet or rearm it for a late original event', async () => {
@@ -403,10 +433,12 @@ await ta('unmatched API or slash human input cannot claim a prepared packet or r
     const unrelatedTask = h.mod.adapter.capability.taskContext(h.session)
     const unrelatedState = h.mod.adapter.capability.status(h.session.id).current
     eq(unrelatedTask.currentInputId, unrelatedId, 'unrelated input keeps its actual host identity')
+    eq(unrelatedTask.inputs.map(input => input.id), [unrelatedId], 'the unsent optimization draft cannot become a task source')
     eq(unrelatedTask.inputs.filter(input => input.id === unrelatedId).map(input => ({ id: input.id, text: input.text, seq: input.seq })),
       [{ id: unrelatedId, text: unrelatedText, seq: 201 }], 'the actual unrelated human text remains its task source')
     eq(unrelatedState.optimizer, null, 'optimizer output is not bound to the unrelated message')
     eq(unrelatedState.understanding, null, 'the original draft understanding is not assigned to unrelated input')
+    eq(persistedTaskContext(h.session.id), unrelatedTask, 'restart retains the real replacement message')
 
     const lateId = 'actual-late-original-' + name
     emit(h.ctx, h.session, { ...userEvent(USER_TEXT, lateId), seq: 202 })

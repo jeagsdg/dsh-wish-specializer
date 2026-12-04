@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "private": true,
   "description": "许愿特化器（Wish Specializer）：把你的一句话愿望特化成工作 AI 能照着做的要求——方向性补充（审美 / 光影与材质 / 构图与层次 / 场景 / 交互 / 验收口径）、独立顾问复核、注入可见；不改写用户原话，不记验收通过。private 保持 true：只发 GitHub Release 附件，不发布到 npm。",
   "type": "module",
@@ -16,7 +16,8 @@
       "default": "./po06/lib/wish-check.js"
     },
     "./cordis.patch.yml": "./po06/cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./portable": "./po06/lib/portable.js"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.1"
@@ -39,7 +40,14 @@
     "po06/eval/HOLDOUT-v2.md",
     "po06/eval/HOLDOUT-v1.md",
     "po06/presets",
-    "po06/ADVISOR.md"
+    "po06/ADVISOR.md",
+    "po06/PORTABLE.md",
+    "po06/skills/wish-specializer/SKILL.md",
+    "po06/mcp/server.js",
+    "po06/mcp/package.json",
+    "po06/mcp/package-lock.json",
+    "po06/mcp/integration.test.js",
+    "po06/zcode/commands/wish.md"
   ],
   "dsh": {
     "bundle": {
@@ -56,5 +64,18 @@
       ],
       "immediately": true
     }
-  }
+  },
+  "bin": {
+    "wish-specializer": "./po06/lib/portable-cli.js"
+  },
+  "license": "BSD-3-Clause",
+  "scripts": {
+    "test": "node po06/scripts/run-suites.mjs",
+    "test:portable": "node --test po06/test/portable-core.test.mjs po06/test/portable-cli.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeagsdg/dsh-wish-specializer.git"
+  },
+  "homepage": "https://github.com/jeagsdg/dsh-wish-specializer"
 }

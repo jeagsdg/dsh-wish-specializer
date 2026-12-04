@@ -1,176 +1,143 @@
-// P8 · 打包产物装配演练（release action D3 + A11）
-//
-//   node po06/scripts/install-drill.mjs [--keep]
-//
-// 为什么需要它：此前所有验证都跑在**源码树**上（`po06/lib/...`），
-// 而真正会发出去的是 `npm pack` 出来的 tgz。两者不是一回事：
-//   · `files` 清单若漏了某个被 require 的模块 ⇒ 源码树全绿，装出来直接崩；
-//   · 源码树里 test/ eval/ scripts/ 都在，装了之后**不在**——
-//     若 lib 里偷偷依赖了它们，源码树永远查不出来。
-// 所以本演练只做一件事：**只拿打包产物**，在仓库之外装配一次。
-//
-// 步骤：pack → 解包到隔离目录 → 内容集合核对 → **从仓库外动态 import** →
-//       源树字节未变核对 → 报告。宿主侧注入/卸载由 dev_* 工具在本脚本之外完成。
-import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs'
-import { join, dirname, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// 打包根包和 po06 包，分别从隔离目录验证宿主入口、便携导出与命令行。
+// 用法：node po06/scripts/install-drill.mjs [--keep] [--report-dir <目录>]
+import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { reportDirectory, runNode, testEnvironment, writeReport } from './release-support.mjs'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(HERE, '..')            // po06/
-const REPO = join(ROOT, '..')            // 仓库根
-const KEEP = process.argv.includes('--keep')
-const DRILL = join(tmpdir(), 'po06-install-drill')
-
-const report = { probe: 'po06-install-drill', phase: 'P8', at: new Date().toISOString(), steps: {}, ok: false }
+const root = fileURLToPath(new URL('../', import.meta.url))
+const repo = join(root, '..')
+const keep = process.argv.includes('--keep')
+const outDir = reportDirectory(root)
+const report = { probe: 'po06-install-drill', phase: 'P8', at: new Date().toISOString(), steps: {}, packages: {}, ok: false }
+const shaFile = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
 function walk(dir, base = dir) {
   const out = []
-  for (const n of readdirSync(dir)) {
-    const p = join(dir, n)
-    const st = statSync(p)
-    if (st.isDirectory()) out.push(...walk(p, base))
-    else out.push(relative(base, p).replace(/\\/g, '/'))
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...walk(file, base))
+    else out.push(relative(base, file).replace(/\\/g, '/'))
   }
   return out.sort()
 }
 
-/** 源树在演练前后的快照（用来证明演练没有偷偷改源码）。 */
 function sourceSnapshot() {
-  const files = ['lib', 'package.json', 'README.md']
-  const snap = {}
-  for (const f of files) {
-    const p = join(ROOT, f)
-    if (!existsSync(p)) continue
-    if (statSync(p).isDirectory()) {
-      for (const rel of walk(p, ROOT)) {
-        if (rel.startsWith(f + '/')) snap[rel] = createHash('sha256').update(readFileSync(join(ROOT, rel))).digest('hex')
-      }
-    } else {
-      snap[f] = createHash('sha256').update(readFileSync(p)).digest('hex')
-    }
-  }
-  return snap
+  const files = [...walk(join(root, 'lib'), repo), 'package.json', 'README.md', 'po06/package.json', 'po06/README.md']
+  return Object.fromEntries(files.map((file) => [file, shaFile(join(repo, file))]))
 }
 
-try {
-  const before = sourceSnapshot()
-
-  // ── 1. pack ────────────────────────────────────────────────────────
-  rmSync(DRILL, { recursive: true, force: true })
-  mkdirSync(DRILL, { recursive: true })
-  // 在隔离目录里 pack（把 tgz 放在隔离目录，避免污染仓库）
-  // 沙箱/CI 里 npm 默认会往 ~/.npm 与 %LOCALAPPDATA% 写缓存与日志，被拒时不是"包坏了"，
-  // 而是"npm 没地方写"；另外离线机器上 npm 可能去问 registry 而挂住。两项都就地兜住。
-  const npmEnv = { ...process.env,
-    npm_config_cache: join(DRILL, '.npm-cache'),
-    npm_config_tmp: DRILL,
-    npm_config_offline: 'true',
-    npm_config_audit: 'false',
-    npm_config_fund: 'false',
-    npm_config_update_notifier: 'false' }
-  execFileSync('npm', ['pack', '--pack-destination', DRILL, '--silent'], { cwd: ROOT, stdio: 'pipe', shell: true, env: npmEnv })
-  const tgzName = readdirSync(DRILL).find((n) => n.endsWith('.tgz'))
-  if (!tgzName) throw new Error('npm pack 没有产出 tgz')
-  const tgzPath = join(DRILL, tgzName)
-  const tgzSha = createHash('sha256').update(readFileSync(tgzPath)).digest('hex')
-  report.steps.pack = { tgz: tgzName, bytes: statSync(tgzPath).size, sha256: tgzSha }
-
-  // ── 2. 解包到隔离目录 ──────────────────────────────────────────────
-  const ext = join(DRILL, 'extracted')
-  mkdirSync(ext, { recursive: true })
-  // A relative archive path works in both GNU tar and Windows bsdtar.
-  execFileSync('tar', ['-xzf', tgzName, '-C', 'extracted'], { cwd: DRILL, stdio: 'pipe' })
-  const pkgDir = join(ext, 'package')
-  const files = walk(pkgDir)
-  report.steps.content = { count: files.length, files }
-
-  // ── 3. 内容集合核对：tgz 里只应有 `package.json` + `files` 声明的东西 ──────
-  // `cordis.patch.yml` 是 **bundle 层**：没有它，`dsh plugin add` 会打印
-  // "declares no dsh.bundle — installed as a plain dependency, **not a profile layer**"
-  // ⇒ 装上了却**永远不会被装配**（EV-0066）。所以它必须随包发行，也必须在这里被认下来。
-  // ⚠ 允许清单**从 package.json 的 `files` 推导**，不再写死（EV-0109）：
-  // 写死的版本已经错过**两次**——加 bundle 层时漏了 `cordis.patch.yml`，
-  // 加题集时漏了 `eval/HOLDOUT-*.md`；两次都是"重跑演练时如实报红"才发现。
-  // 现在的不变量是：**tgz 只包含 `files` 声明的东西**——声明改了，这里自动跟上。
-  const declared = (() => {
-    try { return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).files || [] } catch { return [] }
-  })()
-  const ALLOWED = (f) => f === 'package.json' || declared.some((d) => (
-    d.endsWith('/') ? f.startsWith(d)
-      : f === d || (!d.includes('.') && f.startsWith(d + '/'))
-  ))
-  const bad = files.filter((f) => !ALLOWED(f))
-  const libCount = files.filter((f) => /^lib\/.*\.js$/.test(f)).length
-  report.steps.contentCheck = {
-    onlyDeclared: bad.length === 0, unexpected: bad, libCount, declared,
-    hasBundleLayer: files.includes('cordis.patch.yml'),
-    hasTestDir: files.some((f) => f.startsWith('test/')),
-    hasScriptsDir: files.some((f) => f.startsWith('scripts/')),
-    hasEvalDir: files.some((f) => f.startsWith('eval/')),
-    // ⚠ 这里曾经写的是 `!hasEvalDir`（"不许夹带 eval/"），**意图对、粒度错**：
-    // 报告 / 答案 / 计划（`E001-S1-ANSWERS.md`、`plan-E001.json`…）绝不该进包——
-    // 但**留出集必须进包**：`runE001` 要在**装出来的**插件里找到它
-    // （首轮真机自检就撞到"装出来的插件里找不到题集"）。
-    // 于是这条断言从"整个 eval/ 都不许"变成精确不变量：**eval/ 下只允许封存的题集**。
-    // 实测后果：留着旧写法时，装了题集的包一律判红——而**没人重跑过演练**，
-    // 于是它红了好几轮没人知道（EV-0110）。
-    evalFiles: files.filter((f) => f.startsWith('eval/')),
-    hasStrayEvalFiles: files.some((f) => f.startsWith('eval/') && !/^eval\/HOLDOUT-v\d+\.md$/.test(f)),
-    // 题集必须随包发行：`runE001` 在**装出来的**插件里要能找到它（EV-0066 同类）
-    hasHoldout: files.some((f) => /^eval\/HOLDOUT-v\d+\.md$/.test(f)),
+function contents(files, pkg, prefix) {
+  const declared = pkg.files || []
+  // npm 也会自动收录根目录的本地化 README 和许可证。
+  const allowed = (file) => file === 'package.json' || /^(?:readme|licen[cs]e)(?:\.[^/]+)?$/i.test(file)
+  const covered = (file, path) => file === path || file.startsWith(path.replace(/\/$/, '') + '/')
+  const unexpected = files.filter((file) => !allowed(file) && !declared.some((path) => covered(file, path)))
+  const missing = declared.filter((path) => !files.some((file) => covered(file, path)))
+  const evalFiles = files.filter((file) => file.startsWith(prefix + 'eval/'))
+  const holdout = (file) => /^eval\/HOLDOUT-v\d+\.md$/.test(file.slice(prefix.length))
+  return {
+    onlyDeclared: unexpected.length === 0, unexpected, missing, declared,
+    libCount: files.filter((file) => file.startsWith(prefix + 'lib/') && file.endsWith('.js')).length,
+    hasBundleLayer: files.includes(prefix + 'cordis.patch.yml'),
+    hasTestDir: files.some((file) => file.startsWith(prefix + 'test/')),
+    hasScriptsDir: files.some((file) => file.startsWith(prefix + 'scripts/')),
+    hasNodeModules: files.some((file) => file.split('/').includes('node_modules')),
+    hasEvalDir: evalFiles.length > 0,
+    hasStrayEvalFiles: evalFiles.some((file) => !holdout(file)),
+    hasHoldout: evalFiles.some(holdout),
+    evalFiles,
   }
+}
 
-  // ── 4. 从**仓库之外**动态 import：证明包是自足的 ────────────────────
-  //     cwd 设在隔离目录，且只给解包出来的这一份代码。
-  const entry = 'file:///' + join(pkgDir, 'lib', 'index.js').replace(/\\/g, '/')
-  let imported = null
+function imports(pkg, cwd, env) {
+  const run = runNode(['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict'
+    const name = process.argv[1]
+    const host = await import(name)
+    const portable = await import(name + '/portable')
+    assert.equal(typeof host.apply, 'function')
+    assert.equal(typeof portable.prepareWish, 'function')
+    assert.equal(typeof portable.finalizeWish, 'function')
+    console.log(JSON.stringify({ exports: Object.keys(host).sort(), portableExports: Object.keys(portable).sort() }))
+  `, pkg.name], cwd, env)
+  if (run.status !== 0) return { ok: false, error: run.error?.message || run.stderr.trim() }
+  return { ok: true, ...JSON.parse(run.stdout) }
+}
+
+function command(pkg, files, cwd, env) {
+  const bin = pkg.bin?.['wish-specializer']?.replace(/^\.\//, '')
+  if (!bin || !files.includes(bin)) return { ok: false, error: '缺 wish-specializer 命令行入口' }
+  const run = runNode([join(cwd, bin), '--help'], cwd, env)
+  return { ok: run.status === 0 && run.stdout.includes('wish-specializer'), bin, exit: run.status }
+}
+
+function drillPackage(cwd, stage, prefix, env) {
+  const steps = {}
+  let packageDir = null
   try {
-    const mod = await import(entry)
-    imported = { ok: true, exports: Object.keys(mod).sort() }
-  } catch (e) {
-    imported = { ok: false, error: String((e && e.message) || e) }
-  }
-  report.steps.standaloneImport = imported
-
-  // ── 5. 源树未变 ────────────────────────────────────────────────────
-  const after = sourceSnapshot()
-  const changed = Object.keys({ ...before, ...after }).filter((k) => before[k] !== after[k])
-  report.steps.sourceUnchanged = { ok: changed.length === 0, changed }
-
-  // ── 判定 ───────────────────────────────────────────────────────────
-  report.ok = report.steps.contentCheck.onlyDeclared
-    && !report.steps.contentCheck.hasTestDir
-    && !report.steps.contentCheck.hasScriptsDir
-    && !report.steps.contentCheck.hasStrayEvalFiles   // eval/ 只允许封存题集（EV-0110）
-    && report.steps.contentCheck.hasBundleLayer      // bundle 层必须在包里（EV-0066）
-    && report.steps.contentCheck.hasHoldout          // 题集必须在包里（runE001 要用）
-    && libCount > 0
-    && imported.ok
-    && report.steps.sourceUnchanged.ok
-  report.verdict = report.ok
-    ? `PASS: 打包产物自足——${libCount} 个 lib 模块 + package.json + README + cordis.patch.yml + 封存题集，`
-      + '仓库外可直接 import；未夹带 test/、scripts/、题集之外的 eval 文件；源树字节未变'
-    : 'CHECK: 见各步骤字段'
-  report.packageDir = pkgDir
-} catch (e) {
-  report.error = String((e && e.stack) || e)
-  report.verdict = 'ERROR: ' + String((e && e.message) || e)
-} finally {
-  writeFileSync(join(ROOT, 'eval', 'install-drill.json'), JSON.stringify(report, null, 2) + '\n', 'utf8')
-  if (!KEEP) {
-    try { rmSync(DRILL, { recursive: true, force: true }) } catch { /* best effort */ }
+    mkdirSync(join(stage, 'extracted'), { recursive: true })
+    const npmEnv = {
+      ...env, npm_config_pack_destination: stage, npm_config_cache: join(stage, '.npm-cache'),
+      npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false',
+      npm_config_update_notifier: 'false',
+    }
+    // 命令固定，目录通过环境变量传给 npm，空格和 shell 元字符无需转义。
+    const [pack] = JSON.parse(execSync('npm pack --ignore-scripts --json', { cwd, env: npmEnv, encoding: 'utf8', timeout: 120000 }))
+    const tgz = join(stage, pack.filename)
+    steps.pack = { tgz: pack.filename, bytes: statSync(tgz).size, sha256: shaFile(tgz) }
+    execFileSync('tar', ['-xzf', pack.filename, '-C', 'extracted'], { cwd: stage, stdio: 'pipe', timeout: 120000 })
+    packageDir = join(stage, 'extracted', 'package')
+    const files = walk(packageDir)
+    const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'))
+    steps.content = { count: files.length, files }
+    const check = steps.contentCheck = contents(files, pkg, prefix)
+    steps.standaloneImport = imports(pkg, packageDir, env)
+    steps.command = command(pkg, files, packageDir, env)
+    const ok = check.onlyDeclared && check.missing.length === 0 && check.libCount > 0
+      && check.hasBundleLayer && check.hasHoldout && !check.hasStrayEvalFiles
+      && !check.hasTestDir && !check.hasScriptsDir && !check.hasNodeModules
+      && steps.standaloneImport.ok && steps.command.ok
+    return { ok, steps, packageDir }
+  } catch (error) {
+    return { ok: false, steps, packageDir, error: error.message }
   }
 }
 
+let drill
+try {
+  const env = testEnvironment(repo)
+  drill = mkdtempSync(join(env.TEMP, 'po06-install-drill-'))
+  const before = sourceSnapshot()
+  report.packages.po06 = drillPackage(root, join(drill, 'po06'), '', env)
+  report.packages.root = drillPackage(repo, join(drill, 'root'), 'po06/', env)
+  const after = sourceSnapshot()
+  const changed = Object.keys({ ...before, ...after }).filter((file) => before[file] !== after[file])
+  report.steps = { ...report.packages.po06.steps, sourceUnchanged: { ok: changed.length === 0, changed } }
+  report.packageDir = report.packages.po06.packageDir
+  report.ok = report.packages.po06.ok && report.packages.root.ok && report.steps.sourceUnchanged.ok
+  const failed = Object.entries(report.packages).filter(([, result]) => !result.ok)
+    .map(([name, result]) => name + (result.error ? ' (' + result.error + ')' : ''))
+  report.verdict = report.ok
+    ? 'PASS: 根包和 po06 包的宿主入口、便携导出与命令行均可在隔离目录加载'
+    : 'FAIL: 打包检查失败，见报告' + (failed.length ? '（' + failed.join(', ') + '）' : '')
+} catch (error) {
+  report.verdict = 'ERROR: ' + error.message
+  report.error = error.stack
+} finally {
+  if (drill && !keep) {
+    try { rmSync(drill, { recursive: true, force: true, maxRetries: 3 }) }
+    catch (error) { report.cleanupError = error.message }
+  }
+}
+
+const written = writeReport(outDir, 'install-drill.json', report)
 console.log(JSON.stringify({
-  ok: report.ok, verdict: report.verdict,
-  pack: report.steps.pack, contentCheck: report.steps.contentCheck,
-  standaloneImport: report.steps.standaloneImport,
-  sourceUnchanged: report.steps.sourceUnchanged,
-  kept: KEEP, packageDir: KEEP ? report.packageDir : null,
-  written: 'po06/eval/install-drill.json',
+  ok: report.ok, verdict: report.verdict, pack: report.steps.pack,
+  rootPack: report.packages.root?.steps.pack,
+  contentCheck: report.steps.contentCheck, standaloneImport: report.steps.standaloneImport,
+  sourceUnchanged: report.steps.sourceUnchanged, kept: keep, packageDir: keep ? report.packageDir : null, written,
 }, null, 2))
-process.exit(report.ok ? 0 : 1)
+process.exitCode = report.ok ? 0 : 1

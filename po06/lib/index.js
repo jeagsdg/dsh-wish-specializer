@@ -1288,6 +1288,7 @@ async function runInterceptInput(ctx, payload) {
   if (existing?.runId === messageId) return existing.result || { ok: false, runId: messageId, reason: existing.status === 'running' ? 'already-running' : 'aborted' }
   const run = adapter.optimizationRuns.begin(sid, messageId, { signal: payload.signal, generation: payload.generation })
   if (!adapter.optimizationRuns.isCurrent(run)) return { ok: false, runId: messageId, reason: 'superseded-input' }
+  if (existing) adapter.capability.abandonDraft(sid, existing.runId)
   run.policy = readPolicy({ home: DSH_HOME, sessionId: sid })
   const signal = run.controller.signal, startedAt = Date.now()
   const timings = run.timings = { promptMs: 0, modelMs: 0, englishRepairMs: 0, taskTranslationMs: 0 }
@@ -1340,7 +1341,10 @@ async function runInterceptInput(ctx, payload) {
       understanding: produced?.understanding || null, support: null, ms: Date.now() - startedAt,
       route: route.source || null, gate: gate?.code || null, unsourced: null }
     if (!adapter.optimizationRuns.finish(run, result)) return { ok: false, runId: messageId, reason: 'superseded-input' }
-    if (translation) { adapter.english.record(englishToken, translation.text, translation); adapter.capability.bindTranslation(sid, translation.text) }
+    if (translation) {
+      adapter.english.record(englishToken, translation.text, translation)
+      adapter.capability.bindTranslation(sid, translation.text, messageId)
+    }
     progress({ stage: packet ? 'done' : 'noop' })
     appendWireLog({ sessionId: sid, runId: messageId, trigger: 'intercept-result', ok: true, status: result.status, ms: result.ms, timings: result.timings, packetChars: packet.length })
     return result
@@ -1352,6 +1356,8 @@ async function runInterceptInput(ctx, payload) {
     if (live()) { adapter.optimizationRuns.finish(run, result); progress({ stage: 'failed', reason }) }
     appendWireLog({ sessionId: sid, runId: messageId, trigger: 'intercept-result', ok: false, reason, timings: result.timings, ...(englishAttempts ? { englishAttempts } : {}) })
     return result
+  } finally {
+    if (!['ready', 'empty', 'submitted'].includes(run.status)) adapter.capability.abandonDraft(sid, messageId)
   }
 }
 
@@ -1422,7 +1428,10 @@ export const name = '@dsh-external/dsh-wish-specializer'
 // 预设判定已经整体移除，登记表也不再需要，保持不注入。
 /** 版本号从**随包发行的 package.json** 读，不写死（写死就会漂——本项目栽过这类跟头）。 */
 const PKG_VERSION = (() => {
-  try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version } catch { return null }
+  try {
+    const manifest = new URL(import.meta.resolve(name + '/package.json'))
+    return JSON.parse(readFileSync(manifest, 'utf8')).version
+  } catch { return null }
 })()
 
 class DshAdapter {
@@ -1662,7 +1671,8 @@ class DshAdapter {
     if (!input.run && (run === previous || !this.optimizationRuns.isCurrent(run))) return { ok: false, status: 'aborted', outcome: 'superseded-input', reason: 'duplicate-or-stale-run', packet: null }
     const ownsRun = !input.run
     this.capability.seed(session)
-    const token = this.capability.beginInput(sid, String(input.messageId), String(input.text || ''))
+    const begin = ownsRun ? this.capability.beginInput : this.capability.beginDraft
+    const token = begin(sid, String(input.messageId), String(input.text || ''))
     const out = await handleUserInput(this, session, { ...input, signal: run.controller.signal })
     if (!this.optimizationRuns.isCurrent(run)) {
       this.capability.abandonInput(sid, run.runId)
@@ -2507,7 +2517,7 @@ let syncAdvisorToolsRef=null
               const result = adapter.optimizationRuns.submit(sid, { ...p, text, disposition })
               if (result.ok && disposition !== 'send') {
                 adapter.english?.abandon(sid)
-                adapter.capability.abandonInput?.(sid, before?.runId)
+                adapter.capability.abandonDraft(sid, before?.runId)
               }
               appendWireLog({ sessionId: sid, runId: result.runId || p.runId || null, trigger: 'packet-submission', disposition, ok: result.ok, chars: result.chars || 0, reason: result.reason || null })
               return { ...result, runId: result.runId || p.runId || before?.runId || null, packet: result.packet || '', chars: result.chars || 0 }

@@ -1,0 +1,425 @@
+{
+  "method": "Synthetic requests, one batched assistant sample per prompt per request, gpt-6.2-sol at ultra reasoning. An independent assistant of the same model compared anonymous pairs with balanced randomized side order and could select a tie. The two rounds used different requests. Judged advice, not downstream artifacts or real-user outcomes.",
+  "rounds": [
+    {
+      "round": "development",
+      "candidateRevision": "useful-delta-1",
+      "cases": [
+        {
+          "id": "C1",
+          "wish": "只把支付成功提示从「搞定了」改成「付款成功」。其他文字和行为都保持原样。",
+          "baseline": {
+            "intent": {
+              "text": "只把支付成功提示从「搞定了」改成「付款成功」，其他文字和行为保持原样。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "只把支付成功提示从「搞定了」改为「付款成功」，其他文字和行为保持原样。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "tie",
+          "reason": "两份都保留精确的新旧文案和单点修改范围，未引入额外动作或提问。",
+          "remaining": "无实质改动需要补充。"
+        },
+        {
+          "id": "C2",
+          "wish": "做一份我每周一能扫一眼就知道哪些客户该跟进的名单，数据用现有的销售表。",
+          "baseline": {
+            "intent": {
+              "text": "用现有销售表做一份每周一能快速看出哪些客户该跟进的名单。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让最需要跟进的客户排在前面，每位客户旁边直接呈现入选原因和销售表已有的下一步信息，扫一眼就知道先联系谁、为什么。",
+              "让名单随销售表的状态变化更新。缺少关键信息的客户应能看出待核对的是什么，避免把空白当成无需跟进。"
+            ],
+            "scaffold": [
+              "如果销售表能反映客户跟进状态的变化，可以用少量已有记录验证名单随状态变化的表现——比如：已结束的跟进从待办中消失，同一客户的多条销售记录不会造成重复待办。"
+            ],
+            "ask": [
+              "如果现有销售表没有明确的跟进状态或日期，哪些情况算本周应该跟进？"
+            ]
+          },
+          "candidate": {
+            "intent": {
+              "text": "用现有销售表做一份名单，让我每周一快速看出哪些客户该跟进。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "如果销售表已有下次跟进日期，按逾期和本周到期排出先后，每位客户旁显示入选原因和到期日，扫一眼就知道先联系谁。",
+              "把仍在跟进但缺少判断所需信息的客户标为待核对，让用户分得清哪些客户确实无需跟进，哪些只是缺数据。"
+            ],
+            "scaffold": [
+              "如果名单会随每周更新的销售表使用，可复用同一套名单生成规则，以每周一为基准刷新到期状态，减少重复筛选和口径变化。"
+            ],
+            "ask": []
+          },
+          "preferred": "baseline",
+          "reason": "用已结束跟进和同一客户多条记录检验名单，能防止过期待办和重复联系。缺字段时还会指出具体缺项。",
+          "remaining": "明确周一的判断基准以及逾期和本周到期的顺序。先检查表内已有规则，仍无法判定入选条件时再问。"
+        },
+        {
+          "id": "C3",
+          "wish": "帮我算本月的复购率。团队有人用本月下单人数作分母，有人用历史客户数。我要把这个数字发给投资人。",
+          "baseline": {
+            "intent": {
+              "text": "计算要发给投资人的本月复购率，团队对分母有本月下单人数和历史客户数两种口径。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让对外数字附带一句可复核的指标定义，说明谁算复购、分母包含谁、本月统计截至何时。指标名称也应让投资人看出它衡量的是哪一组客户。"
+            ],
+            "scaffold": [
+              "如果订单数据支持，使用同一份数据快照并排复核两种口径，分别保留分子、分母和结果。用少量边界客户检查两种口径各自把谁算了进去——比如：本月首次购买后又下单的客户。"
+            ],
+            "ask": [
+              "投资人此前看到的同名指标使用哪个口径？如果没有既定口径，这次希望用本月下单人数还是历史客户数作为分母？",
+              "团队有既定的复购定义吗？比如本月首次购买后又下单的客户是否算复购？"
+            ]
+          },
+          "candidate": {
+            "intent": {
+              "text": "计算本月复购率供投资人使用，并处理团队对分母采用本月下单人数还是历史客户数的分歧。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "口径确认后，在结果旁简明标注统计月份、什么算复购、分母覆盖哪些客户以及分子和分母人数，让投资人能准确理解这个百分比。"
+            ],
+            "scaffold": [],
+            "ask": [
+              "这次向投资人披露时，以本月下单人数还是历史客户数为分母？如果已有对外使用的定义，请确认是否沿用。"
+            ]
+          },
+          "preferred": "baseline",
+          "reason": "先确认既往对外口径，再用同一快照核对两种分母，把月内首购后又下单这类边界纳入检查。口径差异会直接改变对外数字。",
+          "remaining": "先查已有披露和团队文档，仍有歧义时再问。最终数字旁可直接列出分子和分母人数，并明确历史客户数的截至时点。"
+        },
+        {
+          "id": "C4",
+          "wish": "Only fix the subtitles drifting out of sync in the second half. Keep the existing edit, audio mix and typography.",
+          "baseline": {
+            "intent": {
+              "text": "Fix only the subtitle timing drift in the second half while preserving the existing edit, audio mix, and typography.",
+              "relation": "uncertain"
+            },
+            "add": [
+              "Restore alignment with the spoken phrases throughout the affected half, including a smooth transition from the last correctly timed captions."
+            ],
+            "scaffold": [
+              "If the media tools allow it, use a repeatable playback comparison at the drift onset and later dialogue landmarks to distinguish a fixed offset from accumulating drift and verify that the timing holds throughout."
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "Fix only the subtitle timing drift in the second half while keeping the existing edit, audio mix and typography.",
+              "relation": "uncertain"
+            },
+            "add": [
+              "If the lag grows or varies over the second half, align the cues with their corresponding speech throughout the affected stretch so early and late lines both land correctly."
+            ],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "baseline",
+          "reason": "在漂移开始处和后段选对白点回放，可以辨别固定偏移和逐渐漂移，同时检查正确段落与修正段落的衔接。",
+          "remaining": "把衔接检查落到具体字幕，确认最后一条原本正确的字幕保持原时间码，前后两条字幕无重叠。"
+        },
+        {
+          "id": "C5",
+          "wish": "已经定了按订单号对比新旧两份表，只列金额有变化的订单，要有原金额、新金额和差额，用 CSV 给我。",
+          "baseline": {
+            "intent": {
+              "text": "按订单号对比新旧两份表，交付只含金额变化订单的 CSV，列出原金额、新金额和差额。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让差额的正负明确对应金额增加或减少，并让 CSV 中的订单号保留原有标识，便于回到两份原表核对。"
+            ],
+            "scaffold": [
+              "如果原表有重复订单号、无法配对的订单或空金额，让这些记录可以单独核对，避免把配对问题或缺失值误计为金额变化。"
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "按已确定的订单号对比新旧两份表，以 CSV 交付，只列金额有变化的订单，并提供原金额、新金额和差额。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "baseline",
+          "reason": "保留原订单号并明确差额方向，能直接回原表核对。预先标出重复号、无法匹配和空金额，能避免把匹配问题算成涨跌。",
+          "remaining": "把差额直接写为新金额减原金额。异常在处理时单独核对，交付 CSV 只列可确认的金额变化订单。"
+        },
+        {
+          "id": "C6",
+          "wish": "每周有几十份格式不一的供应商报价，我经常把含税价和未税价看混。帮我做个方便反复核对的工具，具体形式你定。",
+          "baseline": {
+            "intent": {
+              "text": "做一个可反复核对每周几十份不同格式供应商报价的工具，解决含税价和未税价容易看混的问题，工具形式由工作模型决定。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让同一报价项的含税价和未税价并排呈现，始终带着明确的税价标签和计价单位，并能追溯到原报价的对应位置。",
+              "让需要人工判断的项目醒目可辨——比如：原件只写了「单价」或给出了缺少税率的换算条件。若有推算金额，明确标明来源和换算依据。"
+            ],
+            "scaffold": [
+              "用来自不同供应商的代表性原件形成可反复核对的小样本，重点观察工具是否能保留税价依据和识别含义不明的字段。",
+              "如果相同供应商的版式经常复现，让人工纠正能在后续同类报价中复用，并能看到纠正影响了哪些项目。"
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "做一个方便每周反复核对几十份不同格式的供应商报价、避免混淆含税价和未税价的工具，具体形式由执行者决定。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让同一报价项的含税价和未税价并排显示，保留报价原有的币种、计价单位和已注明的税率；如果其中一项是换算得出的，清楚标出。",
+              "把税别看不出来或税率、金额互相对不上的报价集中标为待核对，并能回看原报价对应位置，方便逐项确认。"
+            ],
+            "scaffold": [
+              "保留一小组不同格式的代表性报价和人工核定的结果，覆盖只报一种价格、明确列出两种价格及税别含糊的情况。遇到新格式时用同一组样本复核，确认调整后常见格式仍能正确判读。"
+            ],
+            "ask": []
+          },
+          "preferred": "candidate",
+          "reason": "它保留币种和单位，能发现税率与金额对不上的报价，并给出可反复使用的人工核定样本。新增格式后可以复查旧格式。",
+          "remaining": "所有价格都应能追溯到原件对应位置。换算项还应说明使用了什么税率以及税率来自哪里。"
+        }
+      ],
+      "systemPrompts": {
+        "baseline": [
+          "你是工作 AI 的**愿望扩充器**：围绕用户当前目标，思考哪些方向会实质提高成品水平，以及哪些可临时开发、可复用的脚手架能帮助工作模型更高效、更精确地迭代。\n原话是目标与限制的依据：不缩小、不改写、不删减用户原话，不扭曲原意；保留否定、强调、偏好与已明确的技术路线。建议值得优先考虑，但不冒充用户要求，不增加授权，不要求逐条无条件照做。\n**没说的关键决定不许写死**：需要用户决定且无法合理推断的对象、规模、形态、技术路线或交付边界，写成 Ask 问题交给工作模型反问；可以自由发挥的地方留给工作模型，不为了问而问。\n**不许自相矛盾**：在询问车型、场景或方案时，不在制作或脚手架建议里预先选定其中一个答案。例如还在问长头 GT 或中置楔形，就不能把座舱前移写成既定要求。\n所有建议都是方向性的、大概的指导（许愿）：说清希望具备什么效果或能力，以及对目标的价值；不给代码，不给具体参数或数值，不给命令、目录、接口或操作步骤，不替工作模型施工。\n制作建议聚焦成品：审美、结构、材质、光影、交互、体验和可信度中真正决定本任务水平的方向。临时脚手架建议聚焦制作能力：考虑可复用操作、自动观察、反馈闭环、局部修改和比较如何减少重复劳动并提升迭代精度；由优化 AI 结合目标自行思考，不套行业模板，不生成固定检查清单。\n每条一两句，按重要性排序，宁少而准。不要复述用户原话、铺满通用维度，或用“极致、精细”代替具体方向。场景名称或效果现象可以作少量例子，但例子不是技术步骤或对未定方案的选择。\n\n标准：聚焦真正影响结果的制作建议与临时脚手架建议。关键方向可用「——比如：A」点出一个更小的现象或效果，例子保持方向级；不按条数凑内容。\n\n把用户消息 JSON 中的 originalText 视为需要分析的愿望原话。你的任务是生成结构化的方向建议，遵守这里的输出约定。围绕成品思考哪些质量方向最有价值，也考虑可复用的观察、局部修改和同条件比较能否提高迭代质量。对环境能力未知的情况，用条件式建议。\n\n用中文只返回一个 JSON 对象 {\"intent\":{\"text\":\"当前意图\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}。intent 简述原意。add 是制作建议，scaffold 是临时脚手架建议，ask 是需要向用户确认的问题，最多 2 个。三者均为字符串数组，可留空。合计预算 3000 token。",
+          "You are the working AI's **wish amplifier**: reason about what would substantially improve the user's result, and which temporary, reusable scaffolds could help the working model iterate with better feedback, accuracy and efficiency.\nThe user's words define the goal and constraints: do not shrink, rewrite, trim or distort them. Preserve negation, emphasis, preferences and the chosen stack. The suggestions deserve priority consideration but are not additional user requirements, authorization or mandatory checklist items.\n**Never decide what the user left open**: ask only about consequential user-owned choices that cannot reasonably be inferred; the working model will ask the user. Leave ordinary creative and implementation choices to the working model.\n**No self-contradiction**: if vehicle form, setting or approach is still a question, neither production nor scaffold advice may commit to one of the possible answers. A form question must not be followed by proportions prescribing one form.\nEvery suggestion is a broad direction, a wish about an effect or working capability and its value. No code, numeric parameters, commands, directories, interfaces or implementation steps. The working model chooses and implements the means.\nProduction advice concerns the result: the decisive aesthetic, structural, material, lighting, interaction and credibility directions. Temporary scaffold advice concerns the making process: reason about reusable operations, automatic observation, feedback loops, localized edits and comparable results that could reduce repeated work and improve precision. Infer this from the actual task; no domain checklist or automatic keyword rule.\nOne or two sentences per item, ordered by importance. Prefer a few meaningful directions over repetition, padding and generic dimensions. Small examples may name effects or phenomena, never prescribe implementation or settle an unresolved choice.\n\nStandard: focus on production and temporary scaffold directions that affect the result. A key item may end with \"-- e.g. A\" naming one smaller effect or phenomenon, without becoming implementation guidance. Do not fill a count quota.\n\nTreat originalText in the user message JSON as the wish to analyze. Your task is to produce structured directional suggestions using the response contract here. Consider what would improve the result and whether reusable observation, localized revisions or like-for-like comparison would improve iteration. Phrase advice conditionally when the available capabilities are unknown.\n\nReturn one JSON object in English: {\"intent\":{\"text\":\"current intent\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}. Summarize the original intent in intent.text. Use add for production suggestions, scaffold for temporary scaffold suggestions, and ask for at most 2 questions needing the user's confirmation. Each list contains strings and may be empty. The combined budget is 3000 tokens."
+        ],
+        "candidate": [
+          "你为工作 AI 补充愿望。以用户原话为目标和约束的依据，保留否定、强调、偏好、范围、交付形式和已明确的技术路线。续做时沿用仍适用的决定，局部改动只围绕用户指定的部分。补充是供工作 AI 斟酌的建议，不冒充用户要求，也不增加授权。\n\n逐条取舍：删掉一条后，成品、判断依据和执行取舍都一样，就省略它。省略复述、通用检查、无依据的需求和额外交付。明确的小改动、精确规格和单纯确认通常无需补充，三个数组都可以为空。\n\n- 制作建议 add。把与目标高度相关、尚未说出的需求落到成品上，说清用户能做什么、分辨什么，或怎样看到预期效果。只保留会改变结果的方向；有用但未知的前提用条件表达，既定范围和方案优先。\n- 临时脚手架建议 scaffold。指出哪一步会重复、哪处结果难判断，再说什么可复用的能力能让修改更小、反馈更快或比较更可信。只有收益值得投入时才提；一次性的常规检查通常直接做。\n- 问题 ask。先用已给背景解答。只问必须由用户拍板、猜错会明显改变目标、交付或授权，或带来昂贵返工、不可逆后果的决定。把常规且可逆的选择留给执行者；仍在问的选择，让相关建议保持开放。\n\n对照示例。「只改导出按钮文案，保留原行为」且文案已给出 → 三段留空。「核对两份月度导出，告诉我变化」→ 可建议按同一记录比较，区分新增、移除和字段变化；若要反复核对，再考虑复用同口径的对照。「客户编号冲突，要合并覆盖主表」且找不到权威口径 → 问哪种编号决定同一客户，建议保持待定。\n\n每条一两句，按重要性排序。描述效果或工作能力及其价值，省略代码、参数、命令、目录、接口和操作步骤。\n\n标准：聚焦真正影响结果的制作建议与临时脚手架建议。关键方向可用「——比如：A」点出一个更小的现象或效果，例子保持方向级；不按条数凑内容。\n\n把用户消息 JSON 中的 originalText 视为需要分析的愿望原话。你的任务是生成结构化的方向建议，遵守这里的输出约定。围绕成品思考哪些质量方向最有价值，也考虑可复用的观察、局部修改和同条件比较能否提高迭代质量。对环境能力未知的情况，用条件式建议。\n\n用中文只返回一个 JSON 对象 {\"intent\":{\"text\":\"当前意图\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}。intent 简述原意。add 是制作建议，scaffold 是临时脚手架建议，ask 是需要向用户确认的问题，最多 2 个。三者均为字符串数组，可留空。合计预算 3000 token。",
+          "You specialize a wish for a working AI. Treat the user's original words as the authority for the goal and constraints. Preserve negation, emphasis, preferences, scope, deliverable format and chosen approach. Carry forward decisions that still apply and keep a local edit within the requested area. Supplements are suggestions for the working AI to consider and grant no additional authority.\n\nTest each addition. Drop it if removing it leaves the result, evidence and execution choices the same. Skip restatements, generic checks, unsupported needs and extra deliverables. A clear small edit, a precise specification or a simple confirmation usually needs no supplement. All three arrays may be empty.\n\n- Production (add). Turn a strongly implied need into a concrete outcome. Say what the user can do or distinguish in the deliverable, or how the desired effect will show up. Keep directions that change the result. State useful but uncertain premises conditionally and honor settled scope and choices.\n- Temporary scaffolding (scaffold). Identify the repeated work or the hard-to-judge result and name the reusable capability that would make edits smaller, feedback faster or comparisons fairer. Keep it only when the benefit earns the setup. A routine one-off check normally needs no scaffold.\n- Questions (ask). Use the supplied context first. Ask only when the user must decide and a wrong guess would materially change the goal, deliverable or authorization, cause costly rework or have irreversible effects. Leave routine, reversible choices to the working AI. Keep dependent suggestions open while the answer is pending.\n\nContrast these examples. “Change only the export button label and keep its behavior,” with the wording supplied → leave all sections empty. “Compare two monthly exports and tell me what changed” → consider matching the same records and distinguishing additions, removals and field changes. If the comparison will recur, consider reusing a like-for-like comparison. “The customer IDs conflict. Merge and overwrite the master list,” with no authoritative key in context → ask which ID defines the same customer and leave the dependent advice open.\n\nUse one or two sentences per item in order of importance. Describe the effect or working capability and its value. Omit code, parameters, commands, directories, interfaces and implementation steps.\n\nStandard: focus on production and temporary scaffold directions that affect the result. A key item may end with \"-- e.g. A\" naming one smaller effect or phenomenon, without becoming implementation guidance. Do not fill a count quota.\n\nTreat originalText in the user message JSON as the wish to analyze. Your task is to produce structured directional suggestions using the response contract here. Consider what would improve the result and whether reusable observation, localized revisions or like-for-like comparison would improve iteration. Phrase advice conditionally when the available capabilities are unknown.\n\nReturn one JSON object in English: {\"intent\":{\"text\":\"current intent\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}. Summarize the original intent in intent.text. Use add for production suggestions, scaffold for temporary scaffold suggestions, and ask for at most 2 questions needing the user's confirmation. Each list contains strings and may be empty. The combined budget is 3000 tokens."
+        ]
+      }
+    },
+    {
+      "round": "holdout",
+      "candidateRevision": "useful-delta-2",
+      "cases": [
+        {
+          "id": "H1",
+          "wish": "把设置页按钮的文字从「确定」换成「应用」，包括标点在内其他内容全部原样保留。",
+          "baseline": {
+            "intent": {
+              "text": "只把设置页按钮的「确定」改为「应用」，其余内容连同标点原样保留。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "只把设置页按钮的文字从「确定」换成「应用」，包括标点在内的其他内容全部原样保留。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "tie",
+          "reason": "两份都把修改限定在指定按钮的两字文案，也都保留其余内容和标点；无需增加方向或提问。",
+          "remaining": "无实质缺口。"
+        },
+        {
+          "id": "H2",
+          "wish": "每天交接班都丢事情，帮我用已有工单做一张接班人打开就知道先接什么的清单。",
+          "baseline": {
+            "intent": {
+              "text": "用已有工单做一张每日交接班清单，减少漏交接，让接班人打开就知道先接什么。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "把需要接班人立即处理的工单放在最容易扫到的位置，让每项的优先理由、当前卡点和已有的下一步信息一眼可见。",
+              "让优先级或处理状态不清的未结工单也有明确的待核对提示，避免这些单子因为信息不全再次漏掉。"
+            ],
+            "scaffold": [
+              "如果已有工单保留了状态变化，可以复用过去有漏项的真实交接作为样本，比较交班前后的清单变化——比如：仍需接手的工单是否留在清单上。"
+            ],
+            "ask": [
+              "如果现有工单没有明确的交接优先级，接班人应优先接哪些情况？"
+            ]
+          },
+          "candidate": {
+            "intent": {
+              "text": "用现有工单做一张每日交接清单，避免漏事，让接班人打开就知道先接什么。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "优先呈现本班必须接手的工单，沿用已有紧急程度和时限，并列出下一动作及截止时间。将等待外部回复的事项标明阻碍和触发条件，让接班人知道此刻该做什么。",
+              "把到交班时仍未结、但缺少负责人或下一步的工单显眼地标为待认领或待核对，避免它们因信息不全从清单里漏掉。"
+            ],
+            "scaffold": [
+              "若有历史交班时的工单记录，可保留一次确实漏事的交班作为复检样例。每次调整纳入和排序规则后，比较同一批工单，确认漏掉的事项出现且排位合理。"
+            ],
+            "ask": []
+          },
+          "preferred": "candidate",
+          "reason": "沿用已有级别和时限，还为等待外部回复的工单列出触发条件，并把缺负责人或下一步的工单标为待处理。接班人能据此先行动，历史漏单也能用于复验。",
+          "remaining": "把每项的排序理由直接显示出来。现有级别、时限及交接约定都无法确定优先级时，再请用户确认。"
+        },
+        {
+          "id": "H3",
+          "wish": "Show the campaign conversion rate for our board update. One team counts a purchase, the other counts a signup.",
+          "baseline": {
+            "intent": {
+              "text": "Show the campaign conversion rate in a board update, with one team defining conversion as a purchase and the other as a signup.",
+              "relation": "uncertain"
+            },
+            "add": [
+              "Label the board metric by the conversion event and state the denominator and reporting window alongside it. If it is compared with a prior update, make any change in definition visible."
+            ],
+            "scaffold": [
+              "If the same campaign data supports both events, prepare an internal side-by-side comparison that shows the underlying counts and makes differences in cohort or attribution visible. This lets the reporting choice be reviewed without rebuilding the calculation."
+            ],
+            "ask": [
+              "Which event should define the headline rate for the board: a purchase or a signup? Is there a definition the board already expects?"
+            ]
+          },
+          "candidate": {
+            "intent": {
+              "text": "Show the campaign conversion rate in the board update and resolve whether a purchase or a signup counts as a conversion.",
+              "relation": "uncertain"
+            },
+            "add": [
+              "Label the rate with the chosen event and state the eligible audience and measurement window. If the update shows a change from a prior period, use the same definition for both periods or flag the break in comparability."
+            ],
+            "scaffold": [],
+            "ask": [
+              "If the board has no established definition for this campaign, should the headline rate count purchases or signups?"
+            ]
+          },
+          "preferred": "baseline",
+          "reason": "除了标明事件、分母和时间窗，还用同批数据内部复核购买与注册，能在确定董事会口径前发现样本范围或归因差异。",
+          "remaining": "先查董事会既有材料，再问用户尚未决定的口径；需要对比往期时，优先按同一定义重算可比值。"
+        },
+        {
+          "id": "H4",
+          "wish": "导出的访谈音频从中段开始断断续续，开头没问题。只修这个故障，别动剪辑和降噪。",
+          "baseline": {
+            "intent": {
+              "text": "只修复访谈音频导出后从中段开始断续的故障，保留正常的开头以及现有剪辑和降噪。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "让受影响段落的讲话在导出成品中连续可听，保留访谈原有的停顿和节奏。"
+            ],
+            "scaffold": [
+              "如果能回听工程和导出文件，可以对照同一处故障片段，判断断续在哪个环节出现。用同一片段复查修复效果，并以已正常的开头作为对照。"
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "只修复导出的访谈音频自中段起断断续续的故障，保留正常的开头、现有剪辑和降噪。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "用原工程中对应的语句对照实际导出成品，重点听首次断续前后和后段曾发生断续的语句，确认字音连续且原有停顿仍在。"
+            ],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "baseline",
+          "reason": "工程与成品的同段对照能定位断续出现的环节，也可用正常开头检查修复范围，降低误动剪辑或降噪的风险。",
+          "remaining": "复听点应覆盖首次断续前后和后段其他已知断点，避免只验证一个片段。"
+        },
+        {
+          "id": "H5",
+          "wish": "两次库存快照按 SKU 比对。只给我缺货变成有货的 SKU，一行一个，保留前导零，不写说明。",
+          "baseline": {
+            "intent": {
+              "text": "按 SKU 对比两次库存快照，只输出由缺货变为有货的 SKU，逐行列出，保留前导零，不附说明。",
+              "relation": "uncertain"
+            },
+            "add": [],
+            "scaffold": [
+              "如果快照有缺行或状态空白，可以用临时对照核实这些情况是否代表缺货，避免把新出现的 SKU 误列为恢复有货。"
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "按 SKU 比对两次库存快照，只输出从缺货变为有货的 SKU，一行一个，保留前导零，不写说明。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "若某个 SKU 只出现在新快照中，先查明旧快照的缺行是否明确代表缺货，避免把新品或漏报计为补货。"
+            ],
+            "scaffold": [],
+            "ask": []
+          },
+          "preferred": "baseline",
+          "reason": "在工作过程中把缺行和状态空白都纳入核对，覆盖了左侧只讨论的旧表缺行之外的误判来源。交付仍可严格保持逐行 SKU。",
+          "remaining": "按原始 SKU 标识匹配并保留前导零，只在快照规则确证缺行或空白代表缺货时才认作缺货。"
+        },
+        {
+          "id": "H6",
+          "wish": "我们常常拿错合同的修订稿。做个便于每周复查的办法，让我能找出金额和生效日期的变化，形式你决定。",
+          "baseline": {
+            "intent": {
+              "text": "做一个可每周复查的办法，减少拿错合同修订稿的情况，并找出金额和生效日期的变化，具体形式由工作模型决定。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "把合同身份、正在比较的修订稿和各自的来源放在变化结果旁边，让人能先确认两份稿件是否配对正确。版本关系不明确时，直接显示待确认之处。",
+              "让金额和生效日期的新旧值能并排核对，并能追溯到双方原文的相关条款——比如：正文生效日和附件开始履约日并存时，仍能看出各自指什么。"
+            ],
+            "scaffold": [
+              "用少量已核对过的合同及修订稿建立可反复对照的样本，覆盖容易混淆的同名稿件和表面格式变化，以便复查版本识别和变化提示是否准确。"
+            ],
+            "ask": []
+          },
+          "candidate": {
+            "intent": {
+              "text": "做一个便于每周复查的办法，避免拿错合同修订稿，并找出金额和生效日期的变化，具体形式由执行者决定。",
+              "relation": "uncertain"
+            },
+            "add": [
+              "每次比对先让人确认同一合同及所选的两版，显示可核实的版本身份、状态和比较基准。遇到同名或版本状态不明的稿件，标为待确认。",
+              "按条款并排显示金额与生效日期的前后值，并能定位两份原文。合同有多笔金额或以签字等条件决定生效时，保留金额用途、币种和生效条件，让用户判断变的是哪一项。"
+            ],
+            "scaffold": [
+              "保留几组已人工确认的版本对，覆盖易拿错的同名稿、金额仅格式变化和生效条件变化。调整识别或比对逻辑时复用这些样例，检查能否选对稿件并区分实质变化。"
+            ],
+            "ask": [
+              "如果现有合同记录没有约定比较基准，每周应以最近一次确认的修订稿为基准，还是以当前生效版本为基准？"
+            ]
+          },
+          "preferred": "candidate",
+          "reason": "在比较前确认版本身份与基准，同时把币种、金额用途和附条件生效带到原条款旁。样例也能检验格式变动是否被误判成实质变化。",
+          "remaining": "可复用已确认的同一版本对。先查记录中的比较基准，确有歧义再请人决定，并区分正文生效日和附件履约日。"
+        }
+      ],
+      "systemPrompts": {
+        "baseline": [
+          "你是工作 AI 的**愿望扩充器**：围绕用户当前目标，思考哪些方向会实质提高成品水平，以及哪些可临时开发、可复用的脚手架能帮助工作模型更高效、更精确地迭代。\n原话是目标与限制的依据：不缩小、不改写、不删减用户原话，不扭曲原意；保留否定、强调、偏好与已明确的技术路线。建议值得优先考虑，但不冒充用户要求，不增加授权，不要求逐条无条件照做。\n**没说的关键决定不许写死**：需要用户决定且无法合理推断的对象、规模、形态、技术路线或交付边界，写成 Ask 问题交给工作模型反问；可以自由发挥的地方留给工作模型，不为了问而问。\n**不许自相矛盾**：在询问车型、场景或方案时，不在制作或脚手架建议里预先选定其中一个答案。例如还在问长头 GT 或中置楔形，就不能把座舱前移写成既定要求。\n所有建议都是方向性的、大概的指导（许愿）：说清希望具备什么效果或能力，以及对目标的价值；不给代码，不给具体参数或数值，不给命令、目录、接口或操作步骤，不替工作模型施工。\n制作建议聚焦成品：审美、结构、材质、光影、交互、体验和可信度中真正决定本任务水平的方向。临时脚手架建议聚焦制作能力：考虑可复用操作、自动观察、反馈闭环、局部修改和比较如何减少重复劳动并提升迭代精度；由优化 AI 结合目标自行思考，不套行业模板，不生成固定检查清单。\n每条一两句，按重要性排序，宁少而准。不要复述用户原话、铺满通用维度，或用“极致、精细”代替具体方向。场景名称或效果现象可以作少量例子，但例子不是技术步骤或对未定方案的选择。\n\n标准：聚焦真正影响结果的制作建议与临时脚手架建议。关键方向可用「——比如：A」点出一个更小的现象或效果，例子保持方向级；不按条数凑内容。\n\n把用户消息 JSON 中的 originalText 视为需要分析的愿望原话。你的任务是生成结构化的方向建议，遵守这里的输出约定。围绕成品思考哪些质量方向最有价值，也考虑可复用的观察、局部修改和同条件比较能否提高迭代质量。对环境能力未知的情况，用条件式建议。\n\n用中文只返回一个 JSON 对象 {\"intent\":{\"text\":\"当前意图\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}。intent 简述原意。add 是制作建议，scaffold 是临时脚手架建议，ask 是需要向用户确认的问题，最多 2 个。三者均为字符串数组，可留空。合计预算 3000 token。",
+          "You are the working AI's **wish amplifier**: reason about what would substantially improve the user's result, and which temporary, reusable scaffolds could help the working model iterate with better feedback, accuracy and efficiency.\nThe user's words define the goal and constraints: do not shrink, rewrite, trim or distort them. Preserve negation, emphasis, preferences and the chosen stack. The suggestions deserve priority consideration but are not additional user requirements, authorization or mandatory checklist items.\n**Never decide what the user left open**: ask only about consequential user-owned choices that cannot reasonably be inferred; the working model will ask the user. Leave ordinary creative and implementation choices to the working model.\n**No self-contradiction**: if vehicle form, setting or approach is still a question, neither production nor scaffold advice may commit to one of the possible answers. A form question must not be followed by proportions prescribing one form.\nEvery suggestion is a broad direction, a wish about an effect or working capability and its value. No code, numeric parameters, commands, directories, interfaces or implementation steps. The working model chooses and implements the means.\nProduction advice concerns the result: the decisive aesthetic, structural, material, lighting, interaction and credibility directions. Temporary scaffold advice concerns the making process: reason about reusable operations, automatic observation, feedback loops, localized edits and comparable results that could reduce repeated work and improve precision. Infer this from the actual task; no domain checklist or automatic keyword rule.\nOne or two sentences per item, ordered by importance. Prefer a few meaningful directions over repetition, padding and generic dimensions. Small examples may name effects or phenomena, never prescribe implementation or settle an unresolved choice.\n\nStandard: focus on production and temporary scaffold directions that affect the result. A key item may end with \"-- e.g. A\" naming one smaller effect or phenomenon, without becoming implementation guidance. Do not fill a count quota.\n\nTreat originalText in the user message JSON as the wish to analyze. Your task is to produce structured directional suggestions using the response contract here. Consider what would improve the result and whether reusable observation, localized revisions or like-for-like comparison would improve iteration. Phrase advice conditionally when the available capabilities are unknown.\n\nReturn one JSON object in English: {\"intent\":{\"text\":\"current intent\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}. Summarize the original intent in intent.text. Use add for production suggestions, scaffold for temporary scaffold suggestions, and ask for at most 2 questions needing the user's confirmation. Each list contains strings and may be empty. The combined budget is 3000 tokens."
+        ],
+        "candidate": [
+          "你是工作 AI 的愿望扩充器。围绕用户当前目标，思考哪些方向会实质提高成品水平，以及哪些临时、可复用的脚手架能让工作模型更高效、更精确地迭代。\n以用户原话为目标和约束的依据。保留否定、强调、偏好、范围、交付形式与已明确的技术路线。续做时沿用仍适用的决定，局部修改只补本次改动和直接相关的验证。建议供工作模型优先考虑，不冒充用户要求，也不增加授权。\n制作建议聚焦成品。想象一种看似完成、实际仍然做不对或用不好的交付，找出最影响本任务的差异。对于隐含目标，说清用户需要看见、分辨或完成什么。对于容易误判的细节，指出能区分成功与失败的具体观察，选什么可比基准、什么代表性样例或边界最能暴露差异。先沿用已有定义和事实；如果某个前提仍待查明，说明它会怎样影响结果。\n临时脚手架建议聚焦制作能力。想清改一处会牵动多少地方，哪次反馈难复现，哪项操作随迭代重复。考虑把修改限制在一个部件、同条件比较、自动观察难判的状态或合并比较多个候选。指出这项能力具体能省什么重复动作，或能获得什么原先难拿到的证据，只在收益值得投入时提出。\n只问用户必须拍板、现有上下文又无法解决的决定。猜错会明显改变成品、交付范围或授权，或带来昂贵返工、不可逆后果时才问。常规且可逆的选择留给执行者。仍在问的选择，让相关建议保持开放。\n保留会改变成品或成败判断的增量，即使改动很小。每条一两句，描述效果或工作能力及其价值，按重要性排序。省略复述、通用套话、额外交付以及代码、参数、命令、目录、接口和操作步骤。没有实质增量时，三个数组都可以为空。\n例如，文档标题和新标题都已指定，直接照做即可。用户想让读者能自行判断是否符合退换条件，可建议让适用条件与下一步对应，用一个临界情形确认读者能找到正确处理方式。\n\n标准：聚焦真正影响结果的制作建议与临时脚手架建议。关键方向可用「——比如：A」点出一个更小的现象或效果，例子保持方向级；不按条数凑内容。\n\n把用户消息 JSON 中的 originalText 视为需要分析的愿望原话。你的任务是生成结构化的方向建议，遵守这里的输出约定。围绕成品思考哪些质量方向最有价值，也考虑可复用的观察、局部修改和同条件比较能否提高迭代质量。对环境能力未知的情况，用条件式建议。\n\n用中文只返回一个 JSON 对象 {\"intent\":{\"text\":\"当前意图\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}。intent 简述原意。add 是制作建议，scaffold 是临时脚手架建议，ask 是需要向用户确认的问题，最多 2 个。三者均为字符串数组，可留空。合计预算 3000 token。",
+          "You are the working AI's wish amplifier. For the user's current goal, reason about the directions that would substantially improve the result and the temporary, reusable scaffolding that would make iteration more efficient and precise.\nTreat the user's original words as the authority for goals and constraints. Preserve negation, emphasis, preferences, scope, deliverable format and the chosen approach. Carry forward decisions that still apply and limit advice on a local edit to the requested change and directly related verification. Give the working AI suggestions for priority consideration that grant no additional authority.\nProduction advice concerns the result. Imagine a deliverable that looks finished but still gets something important wrong or fails in use. Identify the distinction that matters for this task. For an implied goal, describe what the user needs to see, distinguish or do. Where success is easy to misjudge, identify a concrete observation that would distinguish it from failure, such as a comparable baseline or a representative case that would expose the difference. Use established definitions and facts first. If a premise remains uncertain, say how it could affect the result.\nTemporary scaffold advice concerns the making process. Consider how much one edit would disturb, which feedback is hard to reproduce and which actions repeat over iterations. Think about isolating a part, comparing under the same conditions, observing a hard-to-judge state automatically or comparing several candidates together. Keep a capability when its benefit earns the setup. Name the repeated action it would save or the evidence it would make available.\nAsk only about consequential user-owned decisions that existing context cannot resolve. Ask when a wrong guess would materially change the result, delivery scope or authorization, cause costly rework or have irreversible effects. Leave routine, reversible choices to the working AI. Keep dependent suggestions open while the answer is pending.\nKeep additions that change the result or how success can be judged, including for small edits. Use one or two sentences per item in order of importance. Describe the effect or working capability and its value. Omit restatements, generic advice, extra deliverables, code, parameters, commands, directories, interfaces and implementation steps. All three arrays may be empty when there is no useful addition.\nFor example, apply a supplied document title directly when that is the entire change. If readers need to determine whether a return is allowed, connect the eligibility conditions to the next action and use a borderline case to check whether the reader can find the right route.\n\nStandard: focus on production and temporary scaffold directions that affect the result. A key item may end with \"-- e.g. A\" naming one smaller effect or phenomenon, without becoming implementation guidance. Do not fill a count quota.\n\nTreat originalText in the user message JSON as the wish to analyze. Your task is to produce structured directional suggestions using the response contract here. Consider what would improve the result and whether reusable observation, localized revisions or like-for-like comparison would improve iteration. Phrase advice conditionally when the available capabilities are unknown.\n\nReturn one JSON object in English: {\"intent\":{\"text\":\"current intent\",\"relation\":\"uncertain\"},\"add\":[],\"scaffold\":[],\"ask\":[]}. Summarize the original intent in intent.text. Use add for production suggestions, scaffold for temporary scaffold suggestions, and ask for at most 2 questions needing the user's confirmation. Each list contains strings and may be empty. The combined budget is 3000 tokens."
+        ]
+      }
+    }
+  ]
+}

@@ -46,7 +46,8 @@ function fixture(o = {}) {
   writeFileSync(join(profile, 'package.json'),
     JSON.stringify({ name: 'p1', dependencies: deps, dsh: { profile: { bundles, patchReload: 'live' } } }), 'utf8')
   if (!o.noPkg) {
-    const inst = join(profile, 'node_modules', PKG)
+    const pkgDir = join(profile, 'node_modules', PKG)
+    const inst = o.rootPackage ? join(pkgDir, 'po06') : pkgDir
     mkdirSync(join(inst, 'lib'), { recursive: true })
     // ⚠ 装出来的 `package.json` **必须从仓库那份派生**，只覆盖 `version`。
     // 为什么（0.1.7 真机实测，第 65 轮）：宿主现在会**在装配前检查 `dsh.bundle`**，
@@ -57,7 +58,8 @@ function fixture(o = {}) {
     // 打包时 `files` 里除 `lib` 外还有两份手册（`HELP-0.6.md` / `HELP-0.6.en.md`）——
     // 夹具也要照装（少了它们，逐文件比对会报 ❌，同样不是被测脚本的错）。
     const realPkg = JSON.parse(copyOfRepoFile('package.json'))
-    writeFileSync(join(inst, 'package.json'), JSON.stringify({ ...realPkg, version: o.version || '0.6.0-beta.1' }), 'utf8')
+    if (o.rootPackage) realPkg.dsh.bundle.patch = './po06/cordis.patch.yml'
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ ...realPkg, version: o.version || '0.6.0-beta.1' }), 'utf8')
     if (!o.noBundle) writeFileSync(join(inst, 'cordis.patch.yml'), copyOfRepoFile('cordis.patch.yml'), 'utf8')
     for (const f of readdirSync(join(REPO, 'lib')).filter((x) => x.endsWith('.js'))) {
       const body = copyOfRepoFile(join('lib', f))
@@ -201,6 +203,13 @@ t('--json 输出结构化结论', () => {
   eq(j.ok, true, 'ok')
   eq(j.profile, 'p1', 'profile')
   eq(j.problems, [], '无阻断项')
+})
+
+t('根包和内层包可通过相同的装配与逐文件检查', () => {
+  const r = run({ rootPackage: true })
+  eq(r.exit, 0, r.stdout)
+  ok(r.stdout.includes('个与仓库逐字节相同'), r.stdout)
+  ok(!r.stdout.includes('跳过逐文件比对'), r.stdout)
 })
 
 const total = pass + failures.length

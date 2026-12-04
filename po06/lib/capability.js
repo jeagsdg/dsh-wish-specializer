@@ -72,7 +72,7 @@ export function collectToolEvidence(events, { start = 0, limit = 120 } = {}) {
 export function createCapability({ home = null, namespace = 'default', now = () => Date.now() } = {}) {
   const states=new Map()
   const directory=home ? join(home,'po06-capability',hash(namespace).slice(0,12)) : null
-  const fresh=sid=>({version:1,sessionId:sid,epoch:0,current:null,taskInputs:[],understanding:null,support:null,claims:[],
+  const fresh=sid=>({version:1,sessionId:sid,epoch:0,current:null,draft:null,taskInputs:[],understanding:null,support:null,claims:[],
     calls:new Map(),seen:new Set(),failures:[],review:null,metrics:{inputs:0,understood:0,zeroAddition:0,toolResults:0,ptcResults:0},problem:null})
   const get=sid=>{
     if(!identity(sid))return null
@@ -83,9 +83,15 @@ export function createCapability({ home = null, namespace = 'default', now = () 
       const legacyPath=/^[A-Za-z0-9._:@-]{1,240}$/.test(sid) ? join(directory,sid+'.json') : null
       const raw=JSON.parse(readFileSync(existsSync(currentPath)?currentPath:(legacyPath || currentPath),'utf8'))
       if(raw.version===1 && raw.sessionId===sid && Array.isArray(raw.taskInputs) && raw.taskInputs.length<=16) {
+        // Older hosts saved the preview before its message was sent.
+        const unsentId = raw.current?.pending === true ? raw.current.id : null
         s.taskInputs=raw.taskInputs.filter(x=>x && typeof x.text==='string' && identity(x.id)).map(x=>({id:x.id,text:short(x.text,12000),seq:x.seq ?? null}))
-        s.current=raw.current && identity(raw.current.id) ? {id:raw.current.id,text:short(raw.current.text,12000),fingerprint:raw.current.fingerprint || inputHash(raw.current.text)} : null
-        Object.assign(s,normalizeCollaboration(raw));s.claims=Array.isArray(raw.claims)?raw.claims.slice(0,24):[]
+        if (unsentId) s.taskInputs = s.taskInputs.filter(input => input.id !== unsentId)
+        const savedInput = unsentId ? s.taskInputs.at(-1) : raw.current
+        s.current = identity(savedInput?.id) ? { id: savedInput.id, text: short(savedInput.text, 12000), fingerprint: savedInput.fingerprint || inputHash(savedInput.text), seq: savedInput.seq ?? null } : null
+        if (!unsentId) {
+          Object.assign(s,normalizeCollaboration(raw));s.claims=Array.isArray(raw.claims)?raw.claims.slice(0,24):[]
+        }
       }
     }catch(error){if(error?.code!=='ENOENT')s.problem='capability-state-unavailable'}
     states.set(sid,s)
@@ -97,7 +103,8 @@ export function createCapability({ home = null, namespace = 'default', now = () 
     try {
       mkdirSync(directory,{recursive:true})
       const file=join(directory,hash(s.sessionId)+'.json'),temp=file+'.tmp-'+process.pid
-      writeFileSync(temp,JSON.stringify({version:1,sessionId:s.sessionId,current:s.current,taskInputs:s.taskInputs,
+      const current = s.current ? { ...s.current, pending: undefined } : null
+      writeFileSync(temp,JSON.stringify({version:1,sessionId:s.sessionId,current,taskInputs:s.taskInputs,
         understanding:s.understanding,support:s.support,optimizer:s.optimizer || null,claims:s.claims}),'utf8')
       renameSync(temp,file)
     }catch{s.problem='capability-state-write-failed'}
@@ -106,32 +113,72 @@ export function createCapability({ home = null, namespace = 'default', now = () 
     const s=get(sid);if(!s || !identity(id))return null
     const same=s.current?.id===id && s.current?.fingerprint===inputHash(text)
     if(same)return {sessionId:sid,id,epoch:s.epoch}
+    s.draft = null
     s.epoch++;s.current={id,text:short(text,12000),fingerprint:inputHash(text),seq}
     s.understanding=null;s.support=null;s.optimizer=null;s.claims=[]
     s.metrics.inputs++
     s.taskInputs.push({id,text:short(text,12000),seq});if(s.taskInputs.length>16)s.taskInputs=[s.taskInputs[0],...s.taskInputs.slice(-15)]
     return {sessionId:sid,id,epoch:s.epoch}
   }
-  const current=(sid,token)=>{const s=get(sid);return !!s && !!token && s.epoch===token.epoch && s.current?.id===token.id}
+  const current = (sid, token) => {
+    const s = get(sid)
+    if (!s || token?.sessionId !== sid || s.epoch !== token.epoch) return false
+    return token.draft ? s.draft?.id === token.id : s.current?.id === token.id
+  }
+  const publish = (s, { zeroAddition, ...outcome }) => {
+    Object.assign(s, outcome)
+    if (s.understanding?.relation === 'new') {
+      s.taskInputs = s.taskInputs.filter(input => input.id === s.current.id)
+      s.review = null
+      s.failures = []
+    }
+    if (s.understanding) s.metrics.understood++
+    if (zeroAddition) s.metrics.zeroAddition++
+    save(s)
+  }
   const api={
     beginInput(sid, id, text, seq = null) { const token = begin(sid, id, text, seq); const s = get(sid); if (token && s?.current) s.current.pending = true; return token },
+    // Pre-send optimization is a preview until the host observes its human message.
+    beginDraft(sid, id, text) {
+      const s = get(sid)
+      if (!s || !identity(id)) return null
+      s.draft = { id, text, outcome: null }
+      return { sessionId: sid, id, epoch: ++s.epoch, draft: true }
+    },
+    abandonDraft(sid, id) {
+      const s = states.get(String(sid))
+      if (s?.draft && s.draft.id === id) s.draft = null
+    },
     bindSubmitted(sid, runId, messageId, seq) {
       const s = get(String(sid))
-      if (!s?.current || s.current.id !== runId || !messageId) return false
+      if (!s || !messageId) return false
+      if (s.draft && s.draft.id === runId) {
+        const { text, outcome, sentFingerprint } = s.draft
+        s.draft = null
+        if (!begin(String(sid), String(messageId), text, seq)) return false
+        if (sentFingerprint) s.current.sentFingerprint = sentFingerprint
+        if (outcome) publish(s, outcome)
+        else save(s)
+        return true
+      }
+      if (s.current?.id !== runId || !s.current.pending) return false
       s.current.id = String(messageId); s.current.seq = seq; s.current.pending = false
       for (const input of s.taskInputs) if (input.id === runId) { input.id = String(messageId); input.seq = seq }
       save(s); return true
     },
     token(sid){const s=get(String(sid));return s?.current ? {sessionId:String(sid),id:s.current.id,epoch:s.epoch} : null},
     isCurrent:current,
-    bindTranslation(sid,translatedText){const s=get(sid);if(s?.current)s.current.sentFingerprint=inputHash(translatedText)},
+    bindTranslation(sid, translatedText, id = null) {
+      const s = get(sid)
+      const input = s?.draft || s?.current
+      if (input && (id == null || input.id === id)) input.sentFingerprint = inputHash(translatedText)
+    },
     settle(sid,token,result={}) {
       const s=get(sid);if(!current(sid,token))return {ok:false,reason:'superseded-input'}
-      Object.assign(s,normalizeCollaboration(result));s.claims=Array.isArray(result.claims)?result.claims.slice(0,24):[]
-      if(s.understanding?.relation==='new'){s.taskInputs=s.taskInputs.filter(x=>x.id===s.current.id);s.review=null;s.failures=[]}
-      if(s.understanding)s.metrics.understood++
-      if(result.zeroAddition===true)s.metrics.zeroAddition++
-      save(s);return {ok:true}
+      const outcome = { ...normalizeCollaboration(result), claims: Array.isArray(result.claims) ? result.claims.slice(0,24) : [], zeroAddition: result.zeroAddition === true }
+      if (token.draft) s.draft.outcome = outcome
+      else publish(s, outcome)
+      return {ok:true}
     },
     observe(session,event) {
       const sid=String(session?.id || ''),s=get(sid);if(!s || !event)return false
@@ -140,7 +187,7 @@ export function createCapability({ home = null, namespace = 'default', now = () 
       if(isRealUserInput(event)) {
         const id=String(d.id || d.message?.id || 'human-'+String(seq)),text=extractUserText(event)
         if(!text.trim())return false
-        if(s.current?.id!==id){begin(sid,id,text,seq);return 'new-input'}
+        if(s.current?.id!==id){begin(sid,id,text,seq);save(s);return 'new-input'}
         if(seq!==undefined){s.current.seq=seq;for(const input of s.taskInputs)if(input.id===id)input.seq=seq}
         return 'same-input'
       }
@@ -198,10 +245,13 @@ export function createCapability({ home = null, namespace = 'default', now = () 
     },
     observer(sid,language,{omitCurrent=false,contextText=''}={}) {
       const s=get(sid);if(!s)return ''
+      const preview = omitCurrent && s.draft
+      const understanding = preview ? null : s.understanding
+      const support = preview ? null : s.support
       const origin = s.taskInputs[0]
-      const taskOrigin = origin && !(omitCurrent && (origin.id === s.current?.id || contextText.includes(origin.text))) ? origin : null
-      if (omitCurrent && !taskOrigin && !s.understanding && (!s.support || s.support.mode === 'none') && !s.failures.length && !s.review) return ''
-      const data={taskOrigin,sourceMessages:s.taskInputs.length,understanding:s.understanding,support:s.support,
+      const taskOrigin = origin && !(omitCurrent && ((!preview && origin.id === s.current?.id) || contextText.includes(origin.text))) ? origin : null
+      if (omitCurrent && !taskOrigin && !understanding && (!support || support.mode === 'none') && !s.failures.length && !s.review) return ''
+      const data={taskOrigin,sourceMessages:s.taskInputs.length,understanding,support,
         failures:s.failures,review:s.review,warning:'有来源的背景与机器理解；不是新增用户要求，旧指令是否仍适用须以当前原话判断。'}
       if(language==='en'){data.warning='Source background and machine understanding, not additional user instructions. Re-check applicability against the current input.';return '[Relevant task state]\n'+JSON.stringify(data)}
       return '【本任务相关工作状态】\n'+JSON.stringify(data)
@@ -240,21 +290,30 @@ export function createCapability({ home = null, namespace = 'default', now = () 
     },
     status(sid) {
       const s=sid?get(String(sid)):null
+      const draft = s?.draft
+      const view = draft ? draft.outcome || {} : s
+      const sourceMessages = draft ? (view.understanding?.relation === 'new' ? 1 : Math.min(s.taskInputs.length + 1, 16)) : s?.taskInputs.length
       return {protocolVersion:CAPABILITY_VERSION,mode:'adaptive',stateSource:'per-profile-task-sources+session-events',
         ...(sid ? {} : {sessions:[...states.values()].filter(v=>v.current || v.metrics.toolResults).slice(-10).map(v=>({sessionId:v.sessionId,inputId:v.current?.id || null,toolResults:v.metrics.toolResults,sourceMessages:v.taskInputs.length}))}),
-        current:s ? {inputId:s.current?.id || null,understanding:s.understanding,support:s.support,
-          optimizer:s.optimizer || null,sourceMessages:s.taskInputs.length,contributionChars:s.support?.contribution?.length || 0,claims:s.claims,failures:s.failures.map(f=>({name:f.name,count:f.count})),
+        current:s ? {inputId:draft?.id || s.current?.id || null,understanding:view.understanding || null,support:view.support || null,
+          optimizer:view.optimizer || null,sourceMessages,contributionChars:view.support?.contribution?.length || 0,claims:view.claims || [],failures:s.failures.map(f=>({name:f.name,count:f.count})),
           review:s.review,metrics:{...s.metrics},injectedChars:s.lastInjectedChars || 0,problem:s.problem} : null}
     },
     abandonInput(sid, id) {
       const s = get(String(sid))
-      if (!s || (id && s.current?.id !== id)) return
+      if (s?.draft && s.draft.id === id) return api.abandonDraft(sid, id)
+      if (!s?.current?.pending || (id && s.current.id !== id)) return
       const cancelledId = s.current?.id
       s.taskInputs = s.taskInputs.filter(input => input.id !== cancelledId)
       s.current = null; s.understanding = null; s.support = null; s.optimizer = null; s.claims = []; s.epoch++
       save(s)
     },
-    clear(sid) {if(sid){const s=get(String(sid));if(s){s.understanding=null;s.support=null;s.optimizer=null;s.claims=[];s.epoch++}}else for(const s of states.values()){s.understanding=null;s.support=null;s.optimizer=null;s.claims=[];s.epoch++}},
+    clear(sid) {
+      const sessions = sid ? [get(String(sid))].filter(Boolean) : states.values()
+      for (const s of sessions) {
+        s.draft = null; s.understanding = null; s.support = null; s.optimizer = null; s.claims = []; s.epoch++
+      }
+    },
     dispose(){states.clear()}
   }
   return api

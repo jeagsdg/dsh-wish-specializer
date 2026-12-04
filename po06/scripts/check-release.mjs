@@ -5,15 +5,18 @@
 //   · 运行实例路径与 profile 依赖曾经互相矛盾（P0-D2）。
 // 所以发版前必须能把"源码 → 清单 → 产物"三者对上，且**每一步都有哈希**。
 //
-// 用法：node po06/scripts/check-release.mjs [--json]
-import { readFileSync, existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+// 用法：node po06/scripts/check-release.mjs [--json] [--strict] [--report-dir <目录>]
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
+import { lastJsonObject, reportDirectory, runNode, runSuite, suiteFiles, testEnvironment, writeReport } from './release-support.mjs'
 
-const ROOT = join(import.meta.dirname, '..')          // po06/
+const ROOT = fileURLToPath(new URL('../', import.meta.url))  // po06/
 const REPO = join(ROOT, '..')                          // 仓库根
 const asJson = process.argv.includes('--json')
+const outDir = reportDirectory(ROOT)
+const env = testEnvironment(REPO)
 // --strict：**发版**时用。多要求一项"本机不该缺的东西"（turn305 参考树，issue #36）；
 // CI 每次 push 都跑这个脚本，所以严格项必须显式要，否则 CI 会因为"作者本机的夹具"恒红。
 const strict = process.argv.includes('--strict')
@@ -35,8 +38,19 @@ function walk(dir, base = '') {
 
 // ── 1. package.json 基本字段 ────────────────────────────────────────
 const pkgPath = join(ROOT, 'package.json')
-if (!existsSync(pkgPath)) { problems.push('缺少 po06/package.json'); report() }
+if (!existsSync(pkgPath)) {
+  console.error('缺少 po06/package.json')
+  process.exit(2)
+}
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+const rootPkgPath = join(REPO, 'package.json')
+if (!existsSync(rootPkgPath)) problems.push('缺少根 package.json')
+else {
+  const rootPkg = JSON.parse(readFileSync(rootPkgPath, 'utf8'))
+  for (const key of ['name', 'version', 'type', 'private']) {
+    if (rootPkg[key] !== pkg[key]) problems.push('根与 po06/package.json 的 ' + key + ' 不一致')
+  }
+}
 
 if (pkg.name !== '@dsh-external/dsh-wish-specializer') {
   problems.push('包名与预期不符：' + String(pkg.name))
@@ -95,69 +109,16 @@ for (const [name, rel] of Object.entries({
 
 // ── 7. 全量测试 ─────────────────────────────────────────────────────
 const testDir = join(ROOT, 'test')
-/**
- * 从末尾往前找一个可解析的 JSON 对象（自研 runner 的约定是"最后打印一行 JSON"，
- * 但中间可能夹着别的输出）。找不到返回 null。
- */
-function lastJsonObject(text) {
-  const t = String(text || '').trim()
-  if (!t) return null
-  const asObject = (s) => {
-    try { const v = JSON.parse(s); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : null } catch { return null }
-  }
-  // ① 整段就是那个 JSON。**必须认多行美化**：自研 runner 打印的是 `JSON.stringify(x, null, 2)`，
-  //    只认单行会把原本能过的套件判成"无法解析"（第一版就踩了这个自伤）。
-  const whole = asObject(t)
-  if (whole) return whole
-  // ② 前后夹着别的输出（进度行、警告）⇒ 从后往前的每个 `{` 起试一次，取第一个能解析出对象的。
-  for (let i = t.length - 1, tries = 0; i >= 0 && tries < 40; i--) {
-    if (t[i] !== '{') continue
-    tries += 1
-    const v = asObject(t.slice(i))
-    if (v) return v
-  }
-  return null
-}
-/**
- * 读出一套测试的自述结果（issue #26）。
- *
- * 为什么不能只认 `JSON.parse(stdout)`：仓库里**并存两种套件风格** ——
- *   ① 自研 runner（结束时打印一行 JSON：`{pass,fail,skipped,failures}`）；
- *   ② `node:test`（打印 `ℹ pass 12` / `ℹ fail 0` 这类汇总行）。
- * 发版门原先只认 ①，于是所有 ② 的套件一律被记成"输出无法解析"并入阻断项，
- * 门恒为 FAIL（报告者现场：43 项阻断里 38 项是这个）。
- * 现在两种都认；**都不认**才记 unparsable（并保留 exit 供定位）。
- * @param {string} stdout 子进程 stdout
- * @returns {{pass:number,fail:number,skipped:number,failures?:Array,runner?:string}|null}
- */
-function readSuiteSummary(stdout) {
-  const text = String(stdout || '')
-  const j = lastJsonObject(text)
-  if (j && typeof j.pass === 'number' && typeof j.fail === 'number') {
-    return { pass: j.pass, fail: j.fail, skipped: j.skipped || 0, failures: j.failures || [], runner: 'custom' }
-  }
-  // node:test / TAP：`ℹ pass 12`、`# pass 12`（前后可能有空格）
-  const num = (label) => {
-    const m = text.match(new RegExp('^[\\s#\u2139]*' + label + '\\s+(\\d+)\\s*$', 'm'))
-    return m ? Number(m[1]) : null
-  }
-  const pass = num('pass')
-  const fail = num('fail')
-  if (pass === null || fail === null) return null
-  return { pass, fail, skipped: num('skipped') || 0, runner: 'node:test' }
-}
-
-const suites = existsSync(testDir)
-  ? readdirSync(testDir).filter((f) => f.endsWith('.test.mjs')).sort()
-  : []
+const suites = existsSync(testDir) ? suiteFiles(testDir) : []
+if (suites.length === 0) problems.push('未找到测试套件')
 const testResults = {}
 const testFailures = []
 for (const s of suites) {
-  const r = spawnSync(process.execPath, [join(testDir, s)], { encoding: 'utf8', cwd: REPO, maxBuffer: 2e7 })
-  const sum = readSuiteSummary(r.stdout)
+  const { run: r, summary: sum } = runSuite(join(testDir, s), REPO, env)
   if (sum === null) {
     testResults[s] = { error: 'unparsable-output', exit: r.status }
-    testFailures.push(s + ' → 输出无法解析（exit=' + r.status + '）')
+    testFailures.push(s + ' → 输出无法解析（exit=' + r.status + '）'
+      + (r.error ? '：' + r.error.message : ''))
     continue
   }
   testResults[s] = { pass: sum.pass, fail: sum.fail, skipped: sum.skipped, runner: sum.runner }
@@ -175,7 +136,8 @@ if (testFailures.length > 0) problems.push(...testFailures.map((t) => '测试失
 const mutPath = join(testDir, 'mutate-check.cjs')
 let mutation = null
 if (existsSync(mutPath)) {
-  const r = spawnSync(process.execPath, [mutPath], { encoding: 'utf8', cwd: REPO, maxBuffer: 2e7 })
+  // 变异器按套件限时，外层强杀可能中断其源码还原。
+  const r = runNode([mutPath], REPO, env, 0)
   try {
     // 同一读法：runner 的最后一行 JSON（前面可能夹着进度输出，见 readSuiteSummary 的说明）
     const j = lastJsonObject(r.stdout)
@@ -221,11 +183,11 @@ if (existsSync(mutPath)) {
 let packaging = null
 const drillPath = join(ROOT, 'scripts', 'install-drill.mjs')
 if (existsSync(drillPath)) {
-  const r = spawnSync(process.execPath, [drillPath], { encoding: 'utf8', cwd: REPO, maxBuffer: 2e7 })
+  const r = runNode([drillPath, '--report-dir', outDir], REPO, env)
   try {
     const j = lastJsonObject(r.stdout)
     if (!j) throw new Error('unparsable-output')
-    packaging = { ok: j.ok === true, exit: r.status, verdict: j.verdict }
+    packaging = { ok: j.ok === true && r.status === 0, exit: r.status, verdict: j.verdict }
     if (!packaging.ok) {
       problems.push('打包产物自足性演练未通过：' + String(j.verdict || '').slice(0, 160))
     }
@@ -244,7 +206,7 @@ let tempSweep = null
 try {
   const { sweepStaleTemp } = await import('../lib/temp-sweep.js')
   tempSweep = sweepStaleTemp()
-  if (tempSweep.removed.length > 0) {
+  if (!asJson && tempSweep.removed.length > 0) {
     console.log('清扫陈旧临时目录：' + tempSweep.removed.length + ' 个（' + tempSweep.removed.slice(0, 5).join(', ')
       + (tempSweep.removed.length > 5 ? ', …' : '') + '）')
   }
@@ -268,12 +230,12 @@ if (existsSync(docPath)) {
   const libModules = existsSync(join(ROOT, 'lib'))
     ? readdirSync(join(ROOT, 'lib')).filter((f) => f.endsWith('.js')).length
     : 0
-  const r = spawnSync(process.execPath, [docPath, '--strict',
+  const r = runNode([docPath, '--strict',
     '--suites', String(suites.length),
     '--pass', String(passTotal),
     '--mutants', String((mutation && mutation.total) || 0),
     '--source-files', String((mutation && mutation.sourceFiles) || 0),
-    '--lib-modules', String(libModules)], { encoding: 'utf8', cwd: REPO, maxBuffer: 2e7 })
+    '--lib-modules', String(libModules)], REPO, env)
   docs = { ok: r.status === 0, exit: r.status,
     output: String(r.stdout || '').split('\n').filter(Boolean).slice(0, 14) }
   if (r.status !== 0) {
@@ -291,6 +253,7 @@ const manifest = {
 }
 for (const f of libFiles) manifest.files[f] = { sha256: shaFile(join(ROOT, f)), bytes: statSync(join(ROOT, f)).size }
 manifest.packageJsonSha256 = shaFile(pkgPath)
+if (existsSync(rootPkgPath)) manifest.rootPackageJsonSha256 = shaFile(rootPkgPath)
 manifest.tests = testResults
 manifest.mutation = mutation
 manifest.packaging = packaging
@@ -299,12 +262,14 @@ manifest.problems = problems
 manifest.notes = notes
 manifest.ok = problems.length === 0
 
-const outDir = join(ROOT, 'eval')
-mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, 'release-check.json'), JSON.stringify(manifest, null, 2), 'utf8')
+const reportPath = writeReport(outDir, 'release-check.json', manifest)
 
 function report() {
-  if (asJson) { console.log(JSON.stringify(manifest, null, 2)); process.exit(manifest.ok ? 0 : 1) }
+  process.exitCode = manifest.ok ? 0 : 1
+  if (asJson) {
+    console.log(JSON.stringify(manifest, null, 2))
+    return
+  }
   console.log('=== 0.6 发版前自检 ===')
   console.log('包：' + pkg.name + ' @ ' + pkg.version)
   const totalPass = Object.values(testResults).reduce((s, r) => s + (r.pass || 0), 0)
@@ -324,7 +289,6 @@ function report() {
     }
   }
   console.log('\n判定：' + (manifest.ok ? 'PASS（可进入打包）' : 'FAIL（' + problems.length + ' 项阻断）'))
-  console.log('清单已写入 po06/eval/release-check.json')
-  process.exit(manifest.ok ? 0 : 1)
+  console.log('清单已写入 ' + reportPath)
 }
 report()

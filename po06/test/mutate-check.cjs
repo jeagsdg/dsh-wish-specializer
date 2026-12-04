@@ -1125,7 +1125,7 @@ const MUTANTS = [
     name: 'checkinstall: missing-bundle-layer-not-flagged',
     file: 'scripts/check-install.mjs',
     testFile: 'test/check-install.test.mjs',
-    from: "    if (!existsSync(join(installed, f))) problems.push('缺 ' + f + ' ⇒ 装了也不会被装配')",
+    from: "    if (!existsSync(join(assets, f))) problems.push('缺 ' + f + ' ⇒ 装了也不会被装配')",
     to: '    /*MUTANT: 缺 bundle 层不拦*/',
     expectFailIncludes: ['缺 cordis.patch.yml'],
   },
@@ -2219,15 +2219,19 @@ for (const m of MUTANTS) {
     continue
   }
   const abs = path.join(ROOT, m.file)
-  if (!restored.has(abs)) restored.set(abs, fs.readFileSync(abs, 'utf8'))
-  const original = restored.get(abs)
-  if (!original.includes(m.from)) {
+  if (!restored.has(abs)) restored.set(abs, fs.readFileSync(abs))
+  const originalBytes = restored.get(abs)
+  const original = originalBytes.toString('utf8')
+  // 多行锚点以 LF 编写，Windows 编辑器可能把工作树文件改成 CRLF。
+  const anchor = original.includes(m.from) ? m.from : m.from.replaceAll('\n', '\r\n')
+  if (!original.includes(anchor)) {
     results.push({ name: m.name, status: 'ANCHOR-MISSING' })
     allGood = false
     continue
   }
   try {
-    fs.writeFileSync(abs, original.replace(m.from, m.to), 'utf8')
+    const replacement = original.includes('\r\n') ? m.to.replaceAll('\n', '\r\n') : m.to
+    fs.writeFileSync(abs, original.replace(anchor, replacement), 'utf8')
     // ── 变异体语法自检（EV-0133 实测踩到；EV-0140 补 .json 分支）─────────
     // 把 `to` 写成语法错误（第一次是漏了一个逗号）时，**整个套件的每个用例都会失败**
     // ⇒ 按下面的判据它会被记成"已捕获"，而它其实连逻辑都没跑。
@@ -2266,14 +2270,14 @@ for (const m of MUTANTS) {
     results.push({ name: m.name, caught, failCount: r.fail, failures: r.failures })
     if (!caught) allGood = false
   } finally {
-    fs.writeFileSync(abs, original, 'utf8')
+    fs.writeFileSync(abs, originalBytes)
   }
 }
 
 // 还原校验
 const byteIdentical = {}
-for (const [abs, text] of restored) {
-  byteIdentical[path.relative(ROOT, abs).replace(/\\/g, '/')] = fs.readFileSync(abs, 'utf8') === text
+for (const [abs, bytes] of restored) {
+  byteIdentical[path.relative(ROOT, abs).replace(/\\/g, '/')] = fs.readFileSync(abs).equals(bytes)
   if (!byteIdentical[path.relative(ROOT, abs).replace(/\\/g, '/')]) allGood = false
 }
 const after = {}

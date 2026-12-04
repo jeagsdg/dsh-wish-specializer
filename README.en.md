@@ -1,10 +1,16 @@
 # Wish Specializer
 
-**v0.9.4** · DSH Web plugin · package `@dsh-external/dsh-wish-specializer`
+**1.0.0-beta.1 preview** · Agent toolkit and DSH Web plugin · package `@dsh-external/dsh-wish-specializer`
 
 [中文](README.md) ｜ **English**
 
 > Turns a one-line wish into requirements the working AI can actually follow.
+
+## Choose an entry point
+
+**Preview 1.0.0-beta.1**, based on upstream v0.9.4. ZCode users can run `/wish` after installing the skill and command. For a single model call in Node, use `specializeWish(request, generate)`. Chat agents can load the [portable skill](po06/skills/wish-specializer/SKILL.md). For code integrations, run `node po06/lib/portable-cli.js --help` or import `prepareWish` and `finalizeWish` from `./po06/lib/portable.js`. Pass your wish to the first function, send its messages to your model, then pass the same input plus the model response to the second function. The CLI and Node module run without additional packages.
+
+Local MCP clients can run `npm ci --prefix po06/mcp --omit=dev --ignore-scripts`, then launch `node` with the absolute path to `po06/mcp/server.js`. The tools are `wish_prepare` and `wish_finalize`. See the [portable guide and examples](po06/PORTABLE.md). DSH users can use the profile integration below.
 
 ---
 
@@ -80,16 +86,12 @@ Tiers widen "how much / how many questions", **never your decision rights**.
 
 ## Install
 
-The only source is the **Release asset** (`.tgz`) in this repository.
+Get the beta tarball from this [fork’s releases](https://github.com/jeagsdg/dsh-wish-specializer/releases), or build it with `npm pack` at the repository root. The example creates a fresh web profile. To preserve an existing profile, install the tarball directly into it.
 
 ```powershell
-$v = '0.9.4'; $d = "$env:USERPROFILE\Downloads"
-Invoke-WebRequest "https://github.com/WestFox-AwA/dsh-wish-specializer/releases/download/v$v/dsh-external-dsh-wish-specializer-$v.tgz" -OutFile "$d\dsh-external-dsh-wish-specializer-$v.tgz"
-Invoke-WebRequest "https://github.com/WestFox-AwA/dsh-wish-specializer/releases/download/v$v/SHA256SUMS-$v.txt" -OutFile "$d\SHA256SUMS-$v.txt"
-Get-Content "$d\SHA256SUMS-$v.txt"     # compare sha256 with the tgz you downloaded
-dsh --profile po061 --from-default-profile web --dump-config
-dsh plugin --profile po061 add "$d\dsh-external-dsh-wish-specializer-$v.tgz"
-dsh --profile po061
+dsh --profile wish-beta --from-default-profile web --dump-config
+dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.1.tgz
+dsh --profile wish-beta
 ```
 
 - Not on npm: `private: true`; any same-named package in a registry is not this project;
@@ -109,7 +111,7 @@ dsh --profile po061
 
 ## Version and evidence
 
-- Current: **v0.9.4**; previous stable: v0.9.3
+- Upstream base: **v0.9.4**; previous stable: v0.9.3
 - All suites: `node po06/scripts/run-suites.mjs`; release gate: `node po06/scripts/check-release.mjs`
 - Compatibility: requires `DSH 0.2.2-rc.1` or later; this preset fix was checked on Desktop `DSH 0.2.2-rc.5`
 - Author: 啃轮胎的西狐 · QQ group **1121399051** (announcements / install help)

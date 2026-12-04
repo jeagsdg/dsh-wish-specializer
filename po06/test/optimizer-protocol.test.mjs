@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { composeOptimizerSystem, OPTIMIZER_CORE, OPTIMIZER_TIERS, OPTIMIZER_FORMAT } from '../lib/optimizer-protocol.js'
@@ -195,6 +196,28 @@ test('compact state reload preserves full advice and new inputs do not inherit i
     assert.equal(restored.render('s1'), '')
     const fresh = createCapability(); fresh.beginInput('s2', 'm1', '单独的原话')
     assert.equal(fresh.observer('s2', null, { omitCurrent: true }), '')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+test('a saved legacy preview restores only the actual task sources', () => {
+  const home = mkdtempSync(join(tmpdir(), 'optimizer-legacy-preview-'))
+  try {
+    const hash = text => createHash('sha256').update(text).digest('hex')
+    const session = { id: 's1' }
+    const actual = { id: 'real-message', text: '已发送的任务', seq: 17 }
+    const preview = { id: 'unsent-preview', text: '未发送的草稿', seq: null }
+    const dir = join(home, 'po06-capability', hash('test').slice(0, 12))
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, hash(session.id) + '.json')
+    writeFileSync(path, JSON.stringify({
+      version: 1, sessionId: session.id, current: { ...preview, pending: true }, taskInputs: [actual, preview],
+      optimizer: parse(value({ add: ['只属于未发送草稿的建议'] })).optimizer,
+    }), 'utf8')
+    const restored = createCapability({ home, namespace: 'test' })
+    const task = restored.taskContext(session)
+    assert.deepEqual(task.inputs, [actual])
+    assert.equal(task.currentInputId, actual.id)
+    assert.equal(task.understanding, null)
+    assert.equal(restored.status(session.id).current.optimizer, null)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 test('control API distinguishes a settings preview from the actual request record', async () => {

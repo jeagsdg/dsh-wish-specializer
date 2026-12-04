@@ -75,23 +75,34 @@ say('')
 say('## 二、装的是这一份吗（逐文件比 sha256）')
 say('')
 const repoLib = join(REPO, 'lib')
-const instLib = join(installed, 'lib')
+let installedManifest
+if (existsSync(installed)) {
+  try {
+    installedManifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
+  } catch {
+    problems.push('装出来的 package.json 缺失或无法解析')
+  }
+}
+// The root tarball keeps plugin assets under po06/. The inner tarball is flat.
+const patch = installedManifest?.dsh?.bundle?.patch?.replace(/^\.\//, '')
+const assets = patch === 'po06/cordis.patch.yml' ? join(installed, 'po06') : installed
+const instLib = join(assets, 'lib')
 if (!existsSync(installed)) {
   say('- ❌ 找不到装出来的包：`' + installed + '`')
   problems.push('装出来的包不存在（没装成，或装到了别的 profile）')
 } else {
-  const rv = existsSync(join(installed, 'package.json'))
-    ? JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version : null
+  const rv = installedManifest?.version || null
   say('- 装出来的版本：**' + rv + '**' + (EXPECT_VERSION ? '（期望 ' + EXPECT_VERSION + '）' : ''))
   if (EXPECT_VERSION && rv !== EXPECT_VERSION) problems.push('版本不符：装的 ' + rv + '，期望 ' + EXPECT_VERSION)
+  if (!['cordis.patch.yml', 'po06/cordis.patch.yml'].includes(patch)) problems.push('包清单缺少可识别的 dsh.bundle.patch')
   for (const f of ['cordis.patch.yml']) {
-    say('- ' + (existsSync(join(installed, f)) ? '✅' : '❌') + ' `' + f + '`（**bundle 层**：没有它装了也不会被装配，EV-0066）')
-    if (!existsSync(join(installed, f))) problems.push('缺 ' + f + ' ⇒ 装了也不会被装配')
+    say('- ' + (existsSync(join(assets, f)) ? '✅' : '❌') + ' `' + f + '`（**bundle 层**：没有它装了也不会被装配，EV-0066）')
+    if (!existsSync(join(assets, f))) problems.push('缺 ' + f + ' ⇒ 装了也不会被装配')
   }
   // 用户手册两份都要在（界面 `?` 按 DSH 语言取 `/help?lang=zh|en`）：
   // 只装中文那份时**界面不会报错**，英文用户只会看到中文正文 —— 所以这里明着查一次。
   for (const f of ['HELP-0.6.md', 'HELP-0.6.en.md']) {
-    const has = existsSync(join(installed, f))
+    const has = existsSync(join(assets, f))
     say('- ' + (has ? '✅' : '❌') + ' `' + f + '`' + (f.endsWith('.en.md') ? '（英文界面 `?` 手册的正文来源）' : '（中文界面 `?` 手册的正文来源）'))
     if (!has) warnings.push('缺 ' + f + ' ⇒ 该语言的 `?` 手册读不到（接口会如实回落到中文，但英文界面就不完整了）')
   }
@@ -120,8 +131,9 @@ say('## 三、会被装配吗（`--dump-config`）')
 say('')
 let dump = null
 // 没装就**明说跳过**：空标题下面什么都不写，读起来像"这一节没查"，而它其实查不了（EV-0135）。
-const pkgPresent = existsSync(join(installed, 'lib', 'assembly-gate.js'))
+const pkgPresent = existsSync(join(instLib, 'assembly-gate.js'))
 if (!pkgPresent) {
+  if (existsSync(installed)) problems.push('安装内容不完整：缺少 lib/assembly-gate.js')
   say('- ⏭ 跳过：包还没装上（这一节要读 `dsh --profile ' + PROFILE + ' --dump-config` 的组合结果）')
 }
 // ⚠ 只有**包确实装上了**才值得验证装配层（2026-10-06）：没装的时候跑 dump-config 是拿一份
@@ -171,7 +183,7 @@ const legacy = join(DSH_HOME, 'prompt-optimizer.json')
 if (!pkgPresent) {
   say('- ⏭ 跳过：包还没装上（这一节要用**装出来的那份解析器**读配置，不复述规则）')
 } else try {
-  const gate = await import(pathToFileURL(join(installed, 'lib', 'assembly-gate.js')).href)
+  const gate = await import(pathToFileURL(join(instLib, 'assembly-gate.js')).href)
   const read = (p) => { try { return existsSync(p) ? readFileSync(p, 'utf8') : null } catch { return null } }
   const picked = gate.pickEnableIntent(read(primary), read(legacy))
   say('- 0.6 的配置：`' + primary + '` ' + (existsSync(primary) ? '（存在）' : '（**不存在** ⇒ 不启用）'))

@@ -1,12 +1,21 @@
 # 许愿特化器 · Wish Specializer
 
-**v0.9.4** · DSH Web 插件 · 包名 `@dsh-external/dsh-wish-specializer`
+**1.0.0-beta.1 试用版** · 通用 Agent 工具与 DSH Web 插件 · 包名 `@dsh-external/dsh-wish-specializer`
 
 **中文** ｜ [English](README.en.md)
 
 > 把一句话的愿望，特化成工作 AI 真正能照着做的要求。
 
 > 如果你（或你的 AI）要**研究这个插件的实现与证据**，请从 [文档索引](docs/INDEX.md) 进入：那里标明了哪些是现行契约、哪些只是历史。
+
+[下载试用包](https://github.com/jeagsdg/dsh-wish-specializer/releases) · [提示词盲评与 1.0 路线图](docs/ROAD-TO-1.0.md)
+
+## 第一次使用
+
+**ZCode** 在新会话中输入 `/wish 做一份每周跟进客户的清单`。只想看看优化后的需求，可以输入 `/wish 只给任务书：做一份每周跟进客户的清单`。首次接入见[安装说明](po06/PORTABLE.md)。
+
+**普通聊天** 加载[通用技能](po06/skills/wish-specializer/SKILL.md)，然后像平常一样提出需求。范围清楚的小改动允许直接执行。**代码集成** 使用 `specializeWish(request, generate)`，传入自己的模型回调即可获得工作提示词。CLI、MCP 和 DSH 的接入方法见[通用指南](po06/PORTABLE.md)与下方 DSH 面板说明。
+
 
 ---
 
@@ -102,16 +111,12 @@
 
 ## 安装
 
-安装来源只有一个：**本仓库的 Release 附件**（`.tgz`）。
+从[本仓库发布页](https://github.com/jeagsdg/dsh-wish-specializer/releases)取得 Beta 的插件包，也可以在源码根目录运行 `npm pack` 生成同名文件。下方用一个新的 Web profile 演示；如果目标 profile 已存在且需要保留设置，请直接执行安装包的那一行。
 
 ```powershell
-$v = '0.9.4'; $d = "$env:USERPROFILE\Downloads"
-Invoke-WebRequest "https://github.com/WestFox-AwA/dsh-wish-specializer/releases/download/v$v/dsh-external-dsh-wish-specializer-$v.tgz" -OutFile "$d\dsh-external-dsh-wish-specializer-$v.tgz"
-Invoke-WebRequest "https://github.com/WestFox-AwA/dsh-wish-specializer/releases/download/v$v/SHA256SUMS-$v.txt" -OutFile "$d\SHA256SUMS-$v.txt"
-Get-Content "$d\SHA256SUMS-$v.txt"     # 与下载到的 tgz 比对 sha256
-dsh --profile po061 --from-default-profile web --dump-config
-dsh plugin --profile po061 add "$d\dsh-external-dsh-wish-specializer-$v.tgz"
-dsh --profile po061
+dsh --profile wish-beta --from-default-profile web --dump-config
+dsh plugin --profile wish-beta add ./dsh-external-dsh-wish-specializer-1.0.0-beta.1.tgz
+dsh --profile wish-beta
 ```
 
 - 不要从 npm 装：本项目 `private: true`，registry 上的同名/相似包都不是本项目；
@@ -131,7 +136,7 @@ dsh --profile po061
 
 ## 版本与证据
 
-- 当前：**v0.9.4**；上一个稳定版：v0.9.3
+- 本地构建：**1.0.0-beta.1**；上游基础版本：v0.9.4
 - 全部套件：`node po06/scripts/run-suites.mjs`；发版门：`node po06/scripts/check-release.mjs`
 - 兼容：最低安装要求 `DSH 0.2.2-rc.1`；本次预设修复以 `DSH 0.2.2-rc.5` 桌面端为准
 - 作者：啃轮胎的西狐 · 💬 QQ 群 **1121399051**（版本公告 / 安装帮助）

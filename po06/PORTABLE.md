@@ -1,0 +1,137 @@
+# 许愿特化器 · 跨 Agent 使用指南
+
+原话决定任务和授权。特化器为工作 Agent 补充影响结果的建议，并把需要用户决定的分歧留下来。下文的路径相对于本文件所在目录。在完整仓库中先进入 `po06`。
+
+| 你的环境 | 入口 | 需要什么 |
+| --- | --- | --- |
+| 只支持对话或自定义指令 | 把 [SKILL.md](skills/wish-specializer/SKILL.md) 的正文交给 Agent，然后发送愿望 | 可读文本的模型 |
+| 支持加载 Agent Skills | 将整个 `skills/wish-specializer` 目录放入宿主支持的 skills 目录，调用 `wish-specializer` | 宿主启用技能 |
+| 能启动子进程，包括 Python、Go 等语言的 Agent | `node lib/portable-cli.js`，通过标准输入输出交换 UTF-8 JSON | Node.js 20+ |
+| 使用 Node ESM | 从 `./lib/portable.js` 导入两个函数 | Node.js 20+ |
+| 支持本地 stdio MCP | 启动 [mcp/server.js](mcp/server.js) | Node.js 20+ 和 MCP 依赖 |
+| 使用 DSH 面板、拦截发送或顾问 | 完整项目内的 DSH 插件 | DSH Web profile |
+
+通用接口使用调用方已有的推理能力。它们不会自动接管聊天输入。桌面端是否允许安装技能、启动本地进程，由该客户端决定。
+
+## ZCode
+
+将 `skills/wish-specializer` 复制到用户技能目录 `~/.zcode/skills/`，将 `zcode/commands/wish.md` 复制到 `~/.zcode/commands/`。在新会话里输入：
+
+```text
+/wish 做个工具，帮我比较供应商的含税和未税报价。
+/wish 只给任务书：做个工具，帮我比较供应商的含税和未税报价。
+```
+
+第一条直接推进任务，第二条只交付可转发的需求。新会话通过命令加载同一份技能。也可以在输入框输入 `$wish-specializer` 选择技能。原生入口复用 ZCode 当前会话的模型。可选的 MCP 适配器适合需要 JSON 结果的自动化。
+
+## 先试一个愿望
+
+在纯聊天中，加载技能后发送「对比两份 CSV，告诉我改了什么」。如果目标列已经确定，一条有用的建议是按稳定标识匹配记录，分别列出新增、删除和改值的行。如果必须在两个匹配键之间选择，Agent 可以先问哪一个代表同一条记录。
+
+程序接入分为两步。第一步生成优化用的消息。将下行保存为 UTF-8 文件 `wish.json`。
+
+```json
+{"wish":"对比两份 CSV，告诉我改了什么。","level":"standard","language":"zh"}
+```
+
+```sh
+node lib/portable-cli.js prepare --input wish.json
+```
+
+在终端快速尝试时，可以直接输入 `node lib/portable-cli.js prepare --wish "比较两份报价单" --level light`。多行输入或敏感内容适合用标准输入或文件传递。
+
+把输出的 `messages` 交给自己的模型。遇到 `messages: []` 可直接使用原话。第二步把模型返回的 JSON 放进同一请求的 `response` 字段，将整个对象保存为 `reply.json`。下面这份是可复跑的示例响应。
+
+```json
+{
+  "wish": "对比两份 CSV，告诉我改了什么。",
+  "level": "standard",
+  "language": "zh",
+  "response": {
+    "intent": {"text":"对比两份表格并解释记录的变化","relation":"new"},
+    "add": ["按稳定标识匹配记录，分别呈现新增、移除和改值的行。"],
+    "scaffold": [],
+    "ask": []
+  }
+}
+```
+
+```sh
+node lib/portable-cli.js finalize --input reply.json --text
+```
+
+去掉 `--text` 可读取 `status`、`reason`、`warnings` 以及规范化后的三类建议。省略 `--input` 时，命令读取标准输入。输入格式或参数错误时退出码为 2，错误 JSON 写入 stderr。成功取得可用提示词时退出码为 0，包括原文透传。CLI 的单份 JSON 输入上限为 2 MiB。
+
+## Node 与其他语言
+
+用 `specializeWish` 将原话和模型回调放在一次调用内。传入的 `generate(messages, {signal})` 应返回模型正文或解析后的 JSON 对象。
+
+```js
+import { specializeWish } from './lib/portable.js'
+
+export async function workingPrompt(wish, generate, signal) {
+  const result = await specializeWish({ wish, level: 'standard' }, generate, { signal })
+  return result.prompt
+}
+```
+
+关闭档位会跳过模型调用。模型回调报错时，返回原文和 `reason: "generation-failed"`。主动取消会抛出取消原因。回调应把 signal 转交给模型请求，以便及时停止网络调用。需要跨进程编排时，仍可使用独立的 `prepareWish` 和 `finalizeWish`。
+
+安装完整项目的本地 npm 包后可从 `@dsh-external/dsh-wish-specializer/portable` 导入，并可在 npm 脚本中调用 `wish-specializer`。
+
+Python 等语言可以启动同一 CLI。以下示例校验透传，并避免经过 shell 转义用户原文。
+
+```python
+import json
+import subprocess
+
+wish = "  两份报告有何不同？\n"
+result = subprocess.run(
+    ["node", "lib/portable-cli.js", "finalize"],
+    input=json.dumps({"wish": wish, "level": "off"}, ensure_ascii=False),
+    encoding="utf-8", capture_output=True, check=True,
+)
+assert json.loads(result.stdout)["prompt"] == wish
+```
+
+## 每周重复核对的任务
+
+`focus` 默认为 `general`。处理工单交班、每周合同修订核对等需要反复执行、复查结果的任务时，可以显式传入 `"focus":"recurring"`。该提示更关注比较依据、代表性样本，以及下次怎样复查。模型、问题配额和输出 JSON 格式沿用当前设置。第二阶段传入相同的 focus。
+
+```sh
+node lib/portable-cli.js prepare --wish "每周帮我核对合同金额和生效日期的改动" --focus recurring
+```
+
+DSH 用户可以在源码或完整插件包的 `presets/recurring` 下找到中英文文本，通过原有的自定义提示词入口试用。ZCode 的 `/wish` 直接用当前会话的技能，按任务判断有价值的补充。
+
+## MCP
+
+在本指南所在目录执行一次 `npm ci --prefix mcp --omit=dev --ignore-scripts`。把以下命令和参数加入宿主的本地 MCP 配置。将示例路径换成本机解压后的绝对路径；Windows 的 JSON 路径也可用正斜杠。若桌面应用找不到 `node`，为 `command` 填写 Node 可执行文件的绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "wish-specializer": {
+      "command": "node",
+      "args": ["/absolute/path/to/mcp/server.js"]
+    }
+  }
+}
+```
+
+部分宿主用表单或 TOML 保存同样的 command 和 args。连接后应能看到 `wish_prepare` 与 `wish_finalize`。让 Agent 调用前者，把愿望转成优化消息，自行推理，再把相同的原话、档位、语言和模型结果交给后者。最终提示词在 `structuredContent.prompt`，只读文本的客户端也可从首个 text 内容块读取结果 JSON。请求中只需给本轮愿望。
+
+使用 Claude Code 或 Codex CLI 时，也可以在希望使用它的环境中任选对应命令注册。先将路径替换为实际的绝对路径。
+
+```sh
+claude mcp add --scope local --transport stdio wish-specializer -- node "/absolute/path/to/mcp/server.js"
+codex mcp add wish-specializer -- node "/absolute/path/to/mcp/server.js"
+```
+
+## 输入、预算与回退
+
+- 默认档位为 `standard`，语言为 `zh`。可选 `zh`、`en`，只影响提示与补充建议的语言，原始愿望按输入保留。
+- `off / light / standard / heavy` 分别最多保留 0 / 1 / 2 / 3 个问题。关闭时可省去模型调用。建议由模型生成，质量和延迟依赖调用方的模型。
+- 愿望最长 20,000 个 UTF-16 代码单元。模型 JSON 文本最长 32,000，已解析对象按识别字段计数，建议输入最多 256 个数组项。模型收到的总预算提示为 3,000 token；本地另设建议正文总计 12,000 个 UTF-16 代码单元的上限，不依赖供应商的 tokenizer。
+- `specialized` 表示原话后附有建议。`passthrough` 表示 `prompt` 等于原话。可通过 `reason` 分辨关闭、缺少响应、响应无效、超限、没有可用建议。对部分可用的输出，检查 `warnings` 了解忽略的条目。
+- `prepareWish` 和 `finalizeWish` 对无效的调用参数抛出带 `code` 的异常。两步之间由调用方绑定同一请求；并行处理多条愿望时，随各自的模型调用保存原始参数，避免串线。

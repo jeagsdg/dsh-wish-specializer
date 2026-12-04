@@ -15,7 +15,10 @@ export function createOptimizationRuns() {
         const controller = new AbortController(); controller.abort()
         return { sessionId: sid, runId: id, status: 'cancelled', controller, result: null }
       }
-      const retired = new Set([...(previous?.retired || []), ...(previous ? [previous.runId] : [])])
+      // This index belongs to the session. Copying its entire history at
+      // every replacement made a long session quadratic in the run count.
+      const retired = previous?.retired ?? new Set()
+      if (previous) retired.add(previous.runId)
       const history = [...(previous?.history || []), ...(previous?.result?.packet ? [previous.result.packet] : [])].slice(-10)
       stop(previous)
       const run = { sessionId: sid, runId: id, controller: new AbortController(), status: 'running', result: null, submission: null, applied: null, history, retired, generation }
