@@ -1,0 +1,23 @@
+name: Publish verified beta 2 downloads
+on:
+  push:
+    branches: [dist-1.0.0-beta.2]
+    paths: ['downloads/SHA256SUMS-1.0.0-beta.2.txt']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'jeagsdg/dsh-wish-specializer'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify attached bytes
+        working-directory: downloads
+        run: sha256sum --check SHA256SUMS-1.0.0-beta.2.txt
+      - name: Publish this prerelease
+        working-directory: downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: 403dafd489bf287d6e974173fcd8e039be8f2531
+        run: |
+          gh release create v1.0.0-beta.2 --prerelease --target "$SOURCE_COMMIT" --title 'Wish Specializer 1.0.0-beta.2' --notes 'ZCode 自动启用愿望与顾问规则，支持本地安装、自检和显式关闭。下载通用 ZIP 或 DSH 插件 TGZ。' wish-specializer-portable-1.0.0-beta.2.zip dsh-external-dsh-wish-specializer-1.0.0-beta.2.tgz SHA256SUMS-1.0.0-beta.2.txt

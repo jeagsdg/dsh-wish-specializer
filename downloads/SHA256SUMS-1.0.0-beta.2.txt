@@ -1,0 +1,2 @@
+0fb01e59900eb6aa02bfa3de941d8b50765367cf4d79cf3103f04b6e81e54084  wish-specializer-portable-1.0.0-beta.2.zip
+a51157a4bd3f3e80a478f118ff25534e84067e14001a82f71bc2812033730164  dsh-external-dsh-wish-specializer-1.0.0-beta.2.tgz
